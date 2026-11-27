@@ -53,6 +53,20 @@ if [[ "$recipe_dir" == "$kit" || "$recipe_dir" == "$kit"/* ]]; then
     die "the recipe directory $recipe_dir is inside the kit; the sandbox refuses recipes inside a session's" \
         "writable mounts, so choose a directory outside it (--recipe-dir)"
 fi
+recipe=$recipe_dir/al2023-systemd-$VERSION.json
+
+# The wrappers' --container-toolchain add refuses a recipe inside the directory
+# it runs from, or inside that directory's parent when setup saved the worktree
+# scope. The recipe is never inside the kit, so the kit is accepted unless its
+# parent contains the recipe, as with a kit cloned directly in the home
+# directory; the kit's tests directory, whose parent is the kit, is accepted
+# in every case.
+register_dir=$kit
+kit_parent=$(dirname -- "$kit")
+if [[ "$kit_parent" == / || "$recipe" == "$kit_parent"/* ]]; then
+    register_dir=$kit/tests
+    [[ -d "$register_dir" ]] || die "the kit has no tests directory ($register_dir); clone the kit again"
+fi
 
 # The image must land in the storage where the sandbox's toolchain command
 # looks for local images: the operator's own rootless engine on this host.
@@ -95,7 +109,6 @@ raw_id=$(podman image inspect --format '{{.Id}}' "$IMAGE") || die "cannot inspec
 image_id="sha256:${raw_id#sha256:}"
 
 mkdir -p -- "$recipe_dir"
-recipe=$recipe_dir/al2023-systemd-$VERSION.json
 staged=$(mktemp -- "$recipe_dir/.al2023-systemd-$VERSION.XXXXXX")
 trap 'rm -f -- "$staged"' EXIT
 cat > "$staged" <<EOF
@@ -135,7 +148,8 @@ trap - EXIT
 printf '\nBuilt %s (image ID %s).\n' "$IMAGE" "${image_id#sha256:}"
 if [[ "$register_hint" == true ]]; then
     printf 'Recipe: %s\n\n' "$recipe"
-    printf 'Register the toolchain from outside every workspace with any sandbox wrapper (%s), for example:\n\n' "$WRAPPERS"
-    printf '  cd ~ && sandbox-container --container-toolchain add %q\n\n' "$recipe"
+    printf 'Register the toolchain with any sandbox wrapper (%s), for example:\n\n' "$WRAPPERS"
+    printf '  cd %q && sandbox-container --container-toolchain add %q\n\n' "$register_dir" "$recipe"
+    printf 'Run it as printed, not from ~: the wrappers refuse a recipe inside the directory they run from.\n'
     printf 'Close running sessions that have a container engine before replacing an installed version.\n'
 fi

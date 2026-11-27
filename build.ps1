@@ -111,6 +111,23 @@ if (-not $machineRecipeDir) {
     Exit-Build ('the recipe directory ' + $RecipeDir + ' is not on a drive letter; the Podman machine reaches ' +
         'Windows files only through drive letters, so choose a directory on a local drive (-RecipeDir)')
 }
+$recipe = Join-Path $RecipeDir ('al2023-systemd-' + $Version + '.json')
+
+# The wrappers' --container-toolchain add refuses a recipe inside the directory
+# it runs from, or inside that directory's parent when setup saved the worktree
+# scope. The recipe is never inside the kit, so the kit is accepted unless its
+# parent contains the recipe, as with a kit cloned directly in the home
+# directory; the kit's tests directory, whose parent is the kit, is accepted
+# in every case.
+$registerDir = $kit
+$kitParent = [IO.Path]::GetDirectoryName($kit)
+if ($kitParent) { $kitParent = Get-FullPath $kitParent }
+if (-not $kitParent -or (Test-Inside $recipe $kitParent)) {
+    $registerDir = Join-Path $kit 'tests'
+    if (-not (Test-Path -LiteralPath $registerDir -PathType Container)) {
+        Exit-Build ('the kit has no tests directory (' + $registerDir + '); clone the kit again')
+    }
+}
 
 # The image must land in the machine's rootless storage, where the sandbox runs.
 if (-not (Get-Command -Name 'podman.exe' -CommandType Application -ErrorAction SilentlyContinue)) {
@@ -135,7 +152,6 @@ if ($state -ne 'running') {
 
 # build.sh checks the engine (rootless, not root), trusts the machine's CA
 # bundle, builds, and writes the recipe; this script prints the Windows path.
-$recipe = Join-Path $RecipeDir ('al2023-systemd-' + $Version + '.json')
 $before = Get-WriteTime $recipe
 $command = 'bash ' + (ConvertTo-ShellWord ($machineKit + '/build.sh')) + ' --recipe-dir ' +
     (ConvertTo-ShellWord $machineRecipeDir) + ' --no-register-hint'
@@ -153,9 +169,10 @@ if ($code -ne 0 -or $null -eq $after -or $after -eq $before) {
 Write-Output ''
 Write-Output ('Recipe: ' + $recipe)
 Write-Output ''
-Write-Output ('Register the toolchain from PowerShell outside every workspace with any sandbox wrapper (' + $Wrappers + '), for example:')
+Write-Output ('Register the toolchain from PowerShell with any sandbox wrapper (' + $Wrappers + '), for example:')
 Write-Output ''
-Write-Output '  Set-Location $env:USERPROFILE'
+Write-Output ('  Set-Location -LiteralPath ''' + $registerDir.Replace("'", "''") + '''')
 Write-Output ('  sandbox-container --container-toolchain add ''' + $recipe.Replace("'", "''") + '''')
 Write-Output ''
+Write-Output 'Run them as printed, not from your home directory: the wrappers refuse a recipe inside the directory they run from.'
 Write-Output 'Close running sessions that have a container engine before replacing an installed version.'
