@@ -1,3 +1,15 @@
-**
-!Containerfile
-!.containerignore
+# Keep the build context to the image inputs. This is a deny list on purpose:
+# a remote Podman client (including Linux CONTAINER_HOST=unix://...) ships the
+# build-ca secret inside the context, so an allow list ("**" with exceptions)
+# would drop the secret and fail the build.
+.git
+.gitattributes
+.gitignore
+.agents
+.claude
+openspec
+tests
+*.md
+build.sh
+build.ps1
+LICENSE

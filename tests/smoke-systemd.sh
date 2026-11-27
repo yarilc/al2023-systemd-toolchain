@@ -30,7 +30,7 @@ rootless=$(timeout 15 podman info --format '{{.Host.Security.Rootless}}') \
 [[ "$rootless" == true ]] || fail "Run this test in a sandbox session with a rootless Podman engine."
 
 if ! timeout 15 podman image exists "$image"; then
-    fail "Image $image is unavailable in this session. Build and register the AL2023 toolchain from Windows PowerShell (see README.md)."
+    fail "Image $image is unavailable in this session. Build and register the AL2023 toolchain on the host (see README.md)."
 fi
 
 read -r token < /proc/sys/kernel/random/uuid

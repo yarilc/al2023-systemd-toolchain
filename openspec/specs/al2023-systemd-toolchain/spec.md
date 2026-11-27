@@ -7,32 +7,48 @@ Provides an Amazon Linux 2023 target that can run systemd and support end-to-end
 ## Requirements
 
 ### Requirement: Build an Amazon Linux 2023 systemd image
-The project SHALL provide a PowerShell command that builds a versioned image in the sandbox's rootless Windows Podman Machine. The build SHALL use an official Amazon Linux 2023 base pinned by digest and install systemd from the versioned repository that corresponds to that base. The resulting image SHALL start `/sbin/init` by default.
+The project SHALL provide `build.sh` (Linux/WSL2) and `build.ps1` (Windows via `podman machine ssh`) to build `localhost/al2023-systemd:1.0.0` from the digest-pinned AL2023 base and locked repo with `--secret id=build-ca` and `/sbin/init` as default command. `build.sh` SHALL enforce local rootless Podman and support `--ca-bundle`, `--recipe-dir`, and `--no-register-hint`; `build.ps1` SHALL support `-Machine` and `-RecipeDir`; `.gitattributes` and `.containerignore` SHALL preserve LF and secrets.
+
+#### Scenario: Build on native Linux or standalone WSL2
+- **WHEN** an operator runs `./build.sh` on a native Linux host or standalone WSL2 distribution with local rootless Podman and access to public ECR and the Amazon Linux 2023 RPM repository (including behind a TLS-intercepting proxy trusted via the system CA bundle or `--ca-bundle`)
+- **THEN** the local rootless engine has `localhost/al2023-systemd:1.0.0` with Amazon Linux 2023 and systemd installed, `/sbin/init` as its default command, and no build CA bundle baked into the image
+
+#### Scenario: Refuse unsupported Linux/WSL2 engine configuration
+- **WHEN** `./build.sh` is invoked as root, against a rootful Podman engine, with `CONTAINER_CONNECTION` set, or with a non-`unix://` `CONTAINER_HOST`
+- **THEN** it exits nonzero before building and states the engine requirement
 
 #### Scenario: Build on Windows Podman Machine
-- **WHEN** an operator runs the build command against the prepared rootless Podman Machine with access to the base registry and the required Amazon Linux repository
-- **THEN** the machine has the versioned image with Amazon Linux 2023 and systemd installed
+- **WHEN** an operator invokes `.\build.ps1` in PowerShell with the target rootless Podman Machine running on a local Windows drive and access to public ECR and the Amazon Linux 2023 RPM repository
+- **THEN** `build.ps1` runs `build.sh` inside that machine using the machine's CA bundle, builds `localhost/al2023-systemd:1.0.0` in the machine's rootless engine, and writes the recipe to the Windows recipe directory
 
 ### Requirement: Generate a recipe for the built image
-The build SHALL publish a schema 2 image-only recipe named `al2023-systemd` after a successful build and inspection. The recipe SHALL name the exact local image ID and a versioned `localhost/` reference. The build SHALL write the recipe to an operator-controlled path outside session-writable workspaces.
+After build and ID inspection succeed, `build.sh` SHALL atomically write a schema 2 image-only recipe (`al2023-systemd`, `default: false`) outside the kit binding the full `sha256:` ID to `localhost/al2023-systemd:1.0.0`, defaulting to `${XDG_CONFIG_HOME:-~/.config}/al2023-systemd-toolchain` (or `%LOCALAPPDATA%\al2023-systemd-toolchain` via `build.ps1`). Both scripts SHALL refuse directories inside the kit and print the registration command unless suppressed.
 
 #### Scenario: Build and generate the recipe
-- **WHEN** the image build and inspection succeed
-- **THEN** the recipe records the image's full `sha256:` ID and the command shows how to register it with the sandbox wrapper
+- **WHEN** the image build and inspection succeed on Linux, standalone WSL2, or Windows Podman Machine
+- **THEN** the recipe `al2023-systemd-1.0.0.json` records the image's full `sha256:` ID outside the kit and the command shows how to register it with any sandbox wrapper
+
+#### Scenario: Recipe directory inside the kit
+- **WHEN** an operator selects a recipe directory equal to or inside the kit directory
+- **THEN** the script exits nonzero before building and explains that recipes must stay outside session-writable workspaces
 
 #### Scenario: Build or inspection fails
 - **WHEN** the image build or inspection fails
-- **THEN** the command exits nonzero, identifies the failed step and publishes no recipe for that attempt
+- **THEN** the command exits nonzero, identifies the failed step, publishes no recipe for that attempt, and prints no registration command
 
 ### Requirement: Register and use the image offline
-The recipe SHALL register the local image in the shared toolchain library and check the Amazon Linux 2023 release and systemd installation without network access. The documentation SHALL show registration from PowerShell and how a session discovers the image reference in `/toolchains/toolchains.md`.
+The recipe SHALL copy the local image into the shared toolchain library and verify Amazon Linux 2023 and systemd offline. The README SHALL cover native Linux, standalone WSL2, and Windows Podman Machine: host and nested systemd prerequisites (`cgroup v2` `systemd` manager, `systemd=true` in `/etc/wsl.conf`, CA setup, native WSL2 filesystem), building, registering with any shared wrapper, library management (`list`, `verify`, `remove`), `/toolchains/toolchains.md` discovery, and session tests.
 
 #### Scenario: Register for a running session
-- **WHEN** an operator registers the recipe on the machine hosting a session that already has a container engine
+- **WHEN** an operator registers the recipe on the Linux/WSL2 host or Podman Machine hosting a session that already has a container engine
 - **THEN** the offline recipe check succeeds and the session can launch the registered image under the documented local reference without pulling it
 
+#### Scenario: Follow the README on Linux or WSL2
+- **WHEN** an operator on native Linux or a standalone WSL2 distribution follows the README
+- **THEN** they can build with `./build.sh`, register the recipe from outside the workspace, verify the entry in `/toolchains/toolchains.md`, and execute `tests/smoke-systemd.sh` in a sandbox session
+
 ### Requirement: Verify systemd in a nested container
-The project SHALL provide an offline smoke test that checks systemd as PID 1, observes a boot state of `running` or `degraded`, runs a transient unit and verifies its output in the journal. The test SHALL use the rootless session engine and remove the container it creates.
+The project SHALL provide an offline smoke test (`tests/smoke-systemd.sh`) that checks systemd as PID 1, observes a boot state of `running` or `degraded`, runs a transient unit and verifies its output in the journal. The test SHALL use the rootless session engine, remove the container it creates, and emit platform-neutral diagnostics that apply across native Linux, standalone WSL2, and Windows Podman Machine sessions.
 
 #### Scenario: Pass the systemd smoke test
 - **WHEN** a developer runs the smoke test with the image registered and the session engine eligible for nested systemd
@@ -40,4 +56,4 @@ The project SHALL provide an offline smoke test that checks systemd as PID 1, ob
 
 #### Scenario: Fail a systemd smoke test
 - **WHEN** the image is missing, the test cannot start the container, or a check fails or exceeds its deadline
-- **THEN** the test exits nonzero, identifies the failed step and removes any test container it created
+- **THEN** the test exits nonzero, identifies the failed step with a platform-neutral diagnostic (pointing to `README.md` when the image is missing), and removes any test container it created

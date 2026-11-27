@@ -1,83 +1,161 @@
+<#
+.SYNOPSIS
+Builds localhost/al2023-systemd:1.0.0 in the Podman machine's rootless engine
+and writes its sandbox toolchain recipe outside the kit
+(README.md, Operators: Windows (Podman Machine)).
+
+.DESCRIPTION
+Runs the kit's build.sh inside the Podman machine through podman machine ssh,
+as the machine's user. The build is the Linux one: the image lands in the
+rootless storage where the sandbox's toolchain command looks for local images,
+and the build's downloads trust the machine's CA bundle (on a network that
+re-signs TLS, import the Windows certificates once with
+podman machine set --import-native-ca). The machine reaches Windows files
+through its drive mounts (C:\ is /mnt/c), so the kit and the recipe directory
+must be on a drive letter. The script never changes the sandbox toolchain
+library: it prints the command that registers the recipe.
+
+.PARAMETER Machine
+The Podman machine where the sandbox runs (default: podman-machine-default).
+
+.PARAMETER RecipeDir
+Where to write al2023-systemd-1.0.0.json
+(default: %LOCALAPPDATA%\al2023-systemd-toolchain).
+#>
 [CmdletBinding()]
 param(
-    [string] $Connection
+    [string]$Machine = 'podman-machine-default',
+    [string]$RecipeDir = ''
 )
 
+Set-StrictMode -Version 3
 $ErrorActionPreference = 'Stop'
 
-$version = '1.0.0'
-$image = "localhost/al2023-systemd:$version"
-if (-not $env:LOCALAPPDATA) {
-    throw 'LOCALAPPDATA is required to write the toolchain recipe.'
-}
-$recipeDirectory = Join-Path $env:LOCALAPPDATA 'al2023-systemd-toolchain'
-$recipePath = Join-Path $recipeDirectory "al2023-systemd-$version.json"
+$Version = '1.0.0'
+$Wrappers = 'sandbox-container, claude-container, codex-container, opencode-container, pi-container or antigravity-container'
 
-$podman = (Get-Command podman.exe -CommandType Application -ErrorAction Stop).Source
-$connectionArgs = @()
-if ($Connection) {
-    $connectionArgs = @('--connection', $Connection)
+function Exit-Build([string]$Message) {
+    [Console]::Error.WriteLine('build.ps1: ' + $Message)
+    exit 1
 }
 
-$engine = & $podman @connectionArgs info --format '{{.Host.OS}} {{.Host.Security.Rootless}}'
-if ($LASTEXITCODE -ne 0) {
-    throw 'Could not query Podman. Start the Podman Machine and check the selected connection.'
-}
-if (([string]$engine).Trim() -cne 'linux true') {
-    throw 'Select the rootless Linux Podman Machine connection used by the sandbox wrapper.'
+function Invoke-Podman {
+    # Runs podman.exe with the arguments; returns its standard output lines and sets $LASTEXITCODE.
+    param([string[]]$Arguments)
+    $output = @(& podman.exe @Arguments)
+    return , $output
 }
 
-$containerfile = Join-Path $PSScriptRoot 'Containerfile'
-Write-Host "Building $image on the Podman Machine..."
-$buildOutput = & $podman @connectionArgs build --quiet --tag $image --file $containerfile $PSScriptRoot
-if ($LASTEXITCODE -ne 0) {
-    if ($buildOutput) {
-        Write-Host ($buildOutput -join [Environment]::NewLine)
+function Get-FullPath([string]$Path) {
+    return [IO.Path]::GetFullPath($Path).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+}
+
+function Test-Inside([string]$Path, [string]$Directory) {
+    $comparison = [StringComparison]::OrdinalIgnoreCase
+    if ([IO.Path]::DirectorySeparatorChar -eq '/') { $comparison = [StringComparison]::Ordinal }
+    if ([string]::Equals($Path, $Directory, $comparison)) { return $true }
+    foreach ($separator in @([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)) {
+        if ($Path.StartsWith($Directory + $separator, $comparison)) { return $true }
     }
-    throw "Podman could not build $image. Check the registry and Amazon Linux RPM repository access."
-}
-$builtId = ([string]($buildOutput | Select-Object -Last 1)).Trim()
-if ($builtId -cnotmatch '^(sha256:)?[0-9a-f]{64}$') {
-    throw "Podman did not return a full image ID for $image."
+    return $false
 }
 
-$inspected = & $podman @connectionArgs image inspect --format '{{.Id}}' $builtId
-if ($LASTEXITCODE -ne 0) {
-    throw "Podman could not inspect image $builtId."
-}
-$imageId = 'sha256:' + ([string]$inspected).Trim().Replace('sha256:', '')
-if ($imageId -cne ('sha256:' + $builtId.Replace('sha256:', ''))) {
-    throw "The inspected image ID does not match build output for $image."
-}
-
-$recipe = [ordered]@{
-    schema = 2
-    name = 'al2023-systemd'
-    version = $version
-    default = $false
-    images = @(@{ local = $imageId; name = $image })
-    check = @(
-        'podman', 'run', '--rm', '--network=none', '--pull=never',
-        '--entrypoint', '/bin/sh', $image, '-ec',
-        '. /etc/os-release && test "$ID" = amzn && test "$VERSION_ID" = 2023 && test -x /sbin/init && systemctl --version'
-    )
-    notes = @(
-        'Amazon Linux 2023 systemd target for end-to-end service tests.',
-        'Start the registered image with podman run --detach --systemd=always --network=none --pull=never IMAGE.'
-    )
+function ConvertTo-MachinePath([string]$Path) {
+    # Returns the path under which the Podman machine (WSL provider) sees a full
+    # Windows path: C:\Kits\al2023 is /mnt/c/Kits/al2023. A path that is already
+    # absolute POSIX, as PowerShell 7 gives on Linux, is kept. Returns '' for
+    # any other path, such as \\server\share or \\?\C:\: the machine mounts drive
+    # letters only.
+    if ($Path -match '^([A-Za-z]):(?:[\\/](.*))?$') {
+        $result = '/mnt/' + $Matches[1].ToLowerInvariant()
+        if ($Matches[2]) { $result += '/' + ($Matches[2] -replace '\\', '/') }
+        return $result
+    }
+    if ($Path -match '^/(?!/)') { return $Path }
+    return ''
 }
 
-[IO.Directory]::CreateDirectory($recipeDirectory) | Out-Null
-$staged = Join-Path $recipeDirectory ('.al2023-systemd-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-try {
-    $json = $recipe | ConvertTo-Json -Depth 4
-    [IO.File]::WriteAllText($staged, $json + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $staged -Destination $recipePath -Force
-} finally {
-    [IO.File]::Delete($staged)
+function ConvertTo-ShellWord([string]$Text) {
+    # Quotes text as one word for the POSIX shell of the machine's user.
+    return "'" + $Text.Replace("'", "'\''") + "'"
 }
 
-Write-Output "Built $image ($imageId)."
-Write-Output "Recipe: $recipePath"
-$quotedRecipePath = "'" + $recipePath.Replace("'", "''") + "'"
-Write-Output "codex-container --container-toolchain add $quotedRecipePath"
+function Get-WriteTime([string]$Path) {
+    # The file's last write time, or $null when it does not exist.
+    if (Test-Path -LiteralPath $Path -PathType Leaf) { return (Get-Item -LiteralPath $Path).LastWriteTimeUtc }
+    return $null
+}
+
+$kit = Get-FullPath $PSScriptRoot
+
+# The recipe must stay outside the kit: the sandbox refuses a recipe inside a
+# session's writable mounts, and the kit must not become a workspace.
+if (-not $RecipeDir) {
+    if (-not $env:LOCALAPPDATA) { Exit-Build 'LOCALAPPDATA is not set; pass -RecipeDir' }
+    $RecipeDir = Join-Path $env:LOCALAPPDATA 'al2023-systemd-toolchain'
+}
+$RecipeDir = Get-FullPath $RecipeDir
+if (Test-Inside $RecipeDir $kit) {
+    Exit-Build ('the recipe directory ' + $RecipeDir + ' is inside the kit; the sandbox refuses recipes inside a ' +
+        "session's writable mounts, so choose a directory outside it (-RecipeDir)")
+}
+
+# build.sh runs in the machine, which reaches Windows files through drive letters only.
+$machineKit = ConvertTo-MachinePath $kit
+if (-not $machineKit) {
+    Exit-Build ('the kit ' + $kit + ' is not on a drive letter; the Podman machine reaches Windows files only ' +
+        'through drive letters, so copy the kit to a local drive')
+}
+$machineRecipeDir = ConvertTo-MachinePath $RecipeDir
+if (-not $machineRecipeDir) {
+    Exit-Build ('the recipe directory ' + $RecipeDir + ' is not on a drive letter; the Podman machine reaches ' +
+        'Windows files only through drive letters, so choose a directory on a local drive (-RecipeDir)')
+}
+
+# The image must land in the machine's rootless storage, where the sandbox runs.
+if (-not (Get-Command -Name 'podman.exe' -CommandType Application -ErrorAction SilentlyContinue)) {
+    Exit-Build 'podman.exe was not found; install Podman Desktop and create a rootless machine (README.md)'
+}
+$state = ''
+$inspected = Invoke-Podman @('machine', 'inspect', $Machine)
+if ($LASTEXITCODE -eq 0) {
+    try {
+        # Windows PowerShell 5.1 returns a JSON array as one object: unroll it from a variable.
+        $parsed = ($inspected -join "`n") | ConvertFrom-Json
+        $state = [string](@($parsed)[0].State)
+    } catch {
+        $state = ''
+    }
+}
+if ($state -ne 'running') {
+    if (-not $state) { $state = 'missing' }
+    Exit-Build ('the Podman machine ' + $Machine + ' is ' + $state + '; start it with Podman Desktop or ' +
+        'podman machine start, then run build.ps1 again')
+}
+
+# build.sh checks the engine (rootless, not root), trusts the machine's CA
+# bundle, builds, and writes the recipe; this script prints the Windows path.
+$recipe = Join-Path $RecipeDir ('al2023-systemd-' + $Version + '.json')
+$before = Get-WriteTime $recipe
+$command = 'bash ' + (ConvertTo-ShellWord ($machineKit + '/build.sh')) + ' --recipe-dir ' +
+    (ConvertTo-ShellWord $machineRecipeDir) + ' --no-register-hint'
+Write-Output ('Running build.sh in the Podman machine ' + $Machine)
+& podman.exe machine ssh $Machine $command
+$code = $LASTEXITCODE
+$after = Get-WriteTime $recipe
+if ($code -ne 0 -or $null -eq $after -or $after -eq $before) {
+    $reason = 'exit code ' + $code
+    if ($code -eq 0) { $reason += ', but ' + $recipe + ' was not written' }
+    Exit-Build ('the build in the Podman machine failed (' + $reason + '); the machine saw the kit as ' +
+        $machineKit + ' and the recipe directory as ' + $machineRecipeDir)
+}
+
+Write-Output ''
+Write-Output ('Recipe: ' + $recipe)
+Write-Output ''
+Write-Output ('Register the toolchain from PowerShell outside every workspace with any sandbox wrapper (' + $Wrappers + '), for example:')
+Write-Output ''
+Write-Output '  Set-Location $env:USERPROFILE'
+Write-Output ('  sandbox-container --container-toolchain add ''' + $recipe.Replace("'", "''") + '''')
+Write-Output ''
+Write-Output 'Close running sessions that have a container engine before replacing an installed version.'
