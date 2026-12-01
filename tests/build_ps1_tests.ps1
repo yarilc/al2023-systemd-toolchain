@@ -9,8 +9,10 @@ $ErrorActionPreference = 'Stop'
 
 $kit = Split-Path -Parent $PSScriptRoot
 $buildScript = Join-Path $kit 'build.ps1'
-$mirrorFile = Join-Path (Join-Path $kit 'mirrors') 'al2023.json'
+$mirrorFile = Join-Path (Join-Path $kit 'mirrors') 'al2023.x86_64.json'
+$mirrorArm64File = Join-Path (Join-Path $kit 'mirrors') 'al2023.aarch64.json'
 $mirrorRevision = '2023.12.20261120-x86_64'
+$mirrorArm64Revision = '2023.12.20261120-aarch64'
 $expectedCoreUrl = 'https://cdn.amazonlinux.com/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/x86_64/'
 $expectedBlobUrl = 'https://cdn.amazonlinux.com/al2023/blobstore/'
 $onWindows = ([IO.Path]::DirectorySeparatorChar -eq '\')
@@ -105,11 +107,12 @@ function Invoke-TestCase([string]$Title, [scriptblock]$Body) {
 }
 
 $expectedMirror = [IO.File]::ReadAllBytes($mirrorFile)
+$expectedArm64Mirror = [IO.File]::ReadAllBytes($mirrorArm64File)
 
 Invoke-TestCase 'MirrorOnly default install writes exact AL2023 mirror file without Podman' {
     param($work)
     $localAppData = Join-Path $work 'LocalAppData'
-    $r = Invoke-BuildScript $buildScript '-MirrorOnly' @{ LOCALAPPDATA = $localAppData; PATH = '' }
+    $r = Invoke-BuildScript $buildScript '-Arch x86_64 -MirrorOnly' @{ LOCALAPPDATA = $localAppData; PATH = '' }
     Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
     $outDir = Join-Path $localAppData 'al2023-systemd-toolchain'
     $mirrorOut = Join-Path $outDir ('al2023-mirror-' + $mirrorRevision + '.json')
@@ -120,6 +123,30 @@ Invoke-TestCase 'MirrorOnly default install writes exact AL2023 mirror file with
     Confirm-Condition ($r.Stdout.Contains("--container-mirror add '" + $mirrorOut.Replace("'", "''") + "'")) 'missing mirror add hint'
     Confirm-Condition ($r.Stdout.Contains("sandbox-container --container-mirror verify 'al2023'")) 'missing mirror verify'
     Confirm-Condition ($r.Stdout.Contains('.sandbox-mirrors.json')) 'missing non-default activation note'
+}
+
+Invoke-TestCase 'aarch64 and arm64 MirrorOnly install exact aarch64 mirror profile' {
+    param($work)
+    foreach ($requested in @('aarch64', 'arm64')) {
+        $outDir = Join-Path $work ('arm-' + $requested)
+        $r = Invoke-BuildScript $buildScript ('-Arch ' + $requested + ' -MirrorOnly -RecipeDir ' + (ConvertTo-PsLiteral $outDir)) @{ PATH = '' }
+        Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ' for ' + $requested + ': ' + $r.Stderr)
+        $mirrorOut = Join-Path $outDir ('al2023-mirror-' + $mirrorArm64Revision + '.json')
+        Confirm-ByteEqual ([IO.File]::ReadAllBytes($mirrorOut)) $expectedArm64Mirror ('aarch64 mirror bytes differ for ' + $requested)
+        Confirm-Condition ($r.Stdout.Contains('(aarch64;')) ('missing aarch64 in stdout: ' + $r.Stdout)
+    }
+}
+
+Invoke-TestCase 'Unsupported architectures fail before invoking Podman or writing' {
+    param($work)
+    foreach ($badArch in @('riscv64', 'ppc64le')) {
+        $outDir = Join-Path $work ('arch-' + $badArch)
+        $r = Invoke-BuildScript $buildScript ('-Arch ' + $badArch + ' -MirrorOnly -RecipeDir ' + (ConvertTo-PsLiteral $outDir)) @{ PATH = '' }
+        Confirm-Condition ($r.Code -ne 0) ('expected failure for ' + $badArch)
+        Confirm-Condition ($r.Stderr.Contains('aarch64')) ('aarch64 not listed: ' + $r.Stderr)
+        Confirm-Condition ($r.Stderr.Contains('x86_64')) ('x86_64 not listed: ' + $r.Stderr)
+        Confirm-Condition (-not (Test-Path -LiteralPath $outDir)) ('created directory on failure for ' + $badArch)
+    }
 }
 
 Invoke-TestCase 'Custom -RecipeDir with spaces and apostrophe quotes properly' {
@@ -169,9 +196,10 @@ Invoke-TestCase 'Kit cloned directly under home parent uses tests directory for 
     [void][IO.Directory]::CreateDirectory($mirrorsCopy)
     [void][IO.Directory]::CreateDirectory($testsCopy)
     Copy-Item -LiteralPath $buildScript -Destination (Join-Path $kitCopy 'build.ps1')
-    Copy-Item -LiteralPath $mirrorFile -Destination (Join-Path $mirrorsCopy 'al2023.json')
+    Copy-Item -LiteralPath $mirrorFile -Destination (Join-Path $mirrorsCopy 'al2023.x86_64.json')
+    Copy-Item -LiteralPath $mirrorArm64File -Destination (Join-Path $mirrorsCopy 'al2023.aarch64.json')
     $localAppData = Join-Path (Join-Path $fakeHome 'AppData') 'Local'
-    $r = Invoke-BuildScript (Join-Path $kitCopy 'build.ps1') '-MirrorOnly' @{ LOCALAPPDATA = $localAppData }
+    $r = Invoke-BuildScript (Join-Path $kitCopy 'build.ps1') '-Arch x86_64 -MirrorOnly' @{ LOCALAPPDATA = $localAppData }
     Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
     $expectedLoc = "Set-Location -LiteralPath '" + $testsCopy.Replace("'", "''") + "'"
     Confirm-Condition ($r.Stdout.Contains($expectedLoc)) ('expected tests register dir: ' + $r.Stdout)
