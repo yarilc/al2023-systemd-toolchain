@@ -11,8 +11,17 @@ configures `/sbin/init` as the default command.
 
 ## What this kit provides
 
-- `Containerfile` and `build.sh` / `build.ps1`: build `localhost/al2023-systemd:1.0.0` and generate the schema 2 image-only toolchain recipe `al2023-systemd-1.0.0.json` (`default: false`, `registries: ["al2023"]`) bound to the exact `sha256:` image ID.
-- `mirrors/al2023.json`: schema 1 public split-CDN RPM mirror profile (`name: "al2023"`, `revision: "2023.12.20261120-x86_64"`, `default: false`, `layout: "al2023-cdn"`) locked to the matching `2023.12.20261120` metadata GUID on `https://cdn.amazonlinux.com/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/x86_64/` and RPM blobs on `https://cdn.amazonlinux.com/al2023/blobstore/`, with no LAN exceptions or credentials.
+- `Containerfile` and `build.sh` / `build.ps1`: build native `localhost/al2023-systemd:1.0.0` (`x86_64` or `aarch64`) from the multi-arch Amazon Linux `2023.12.20261120` OCI index and generate the schema 2 image-only toolchain recipe `al2023-systemd-1.0.0.json` (`default: false`, `registries: ["al2023"]`) bound to the exact `sha256:` image ID.
+- `mirrors/al2023.x86_64.json` (`revision: "2023.12.20261120-x86_64"`) and `mirrors/al2023.aarch64.json` (`revision: "2023.12.20261120-aarch64"`): schema 1 public split-CDN RPM mirror profiles (`name: "al2023"`, `default: false`, `layout: "al2023-cdn"`) locked to the matching `2023.12.20261120` metadata GUID on `https://cdn.amazonlinux.com/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/<arch>/` and RPM blobs on `https://cdn.amazonlinux.com/al2023/blobstore/`, with no LAN exceptions or credentials.
+
+## Architecture status
+
+| Target Linux architecture | Base OCI image | Mirror profile | Status |
+| --- | --- | --- | --- |
+| `x86_64` (`amd64`) | Multi-arch `amazonlinux@sha256:5c38fd85...` | `mirrors/al2023.x86_64.json` | Reviewed and pinned (`2023.12.20261120-x86_64`) |
+| `aarch64` (`arm64`) | Multi-arch `amazonlinux@sha256:5c38fd85...` | `mirrors/al2023.aarch64.json` | Reviewed and pinned (`2023.12.20261120-aarch64`) |
+
+`build.sh` and `build.ps1` auto-detect the host architecture (normalizing `amd64`/`x64` to `x86_64` and `arm64` to `aarch64`) and accept `--arch` / `-Arch`. Full builds require the native architecture; `--mirror-only` / `-MirrorOnly` can install any reviewed architecture's mirror profile without Podman.
 
 ## Operators
 
@@ -30,11 +39,12 @@ refuse recipe and mirror files inside a session's writable mounts.
 
 ### Linux and WSL
 
-Use this workflow on a native Linux host or inside a standalone WSL2 Linux
-distribution (for example Ubuntu in WSL2) that runs its own rootless Podman
-engine and Linux sandbox wrapper. If you run the sandbox from Windows
-PowerShell with Podman Desktop's WSL-backed Podman Machine instead, follow
-[Windows (Podman Machine)](#windows-podman-machine).
+Use this workflow on a native Linux host (`x86_64` or `aarch64`) or inside a
+standalone WSL2 Linux distribution (for example Ubuntu in WSL2) that runs its
+own rootless Podman engine and Linux sandbox wrapper. On Apple Silicon macOS
+with Podman Desktop, follow [macOS (Apple Silicon Podman Machine)](#macos-apple-silicon-podman-machine).
+If you run the sandbox from Windows PowerShell with Podman Desktop's WSL-backed
+Podman Machine instead, follow [Windows (Podman Machine)](#windows-podman-machine).
 
 Prerequisites:
 - rootless Podman running as your own non-root user:
@@ -62,19 +72,27 @@ Prerequisites:
   CA bundle in `--container-setup` and pass `--ca-bundle` if needed).
 
 On a network that re-signs TLS, `build.sh` trusts the host system CA bundle by
-default, or the bundle you pass with `--ca-bundle`:
+default, or the bundle you pass with `--ca-bundle`. For every Linux build,
+`build.sh` stages a `0400` copy of the CA bundle inside a newly created private
+`0700` temporary directory (labeled `container_file_t:s0` on SELinux-enforcing
+hosts) and removes it immediately after `podman build`, so custom CA bundles
+under `$HOME` work on SELinux-enforcing hosts without modifying or relabeling
+your file:
 
 ```bash
 ./build.sh                                  # or: ./build.sh --ca-bundle /path/to/corporate-ca.pem
 ```
 
-`build.sh` refuses root, a rootful engine, `CONTAINER_CONNECTION`, and any
-`CONTAINER_HOST` that is not a local `unix://` socket. It creates
+`build.sh` refuses root, a rootful engine, an unverifiable SELinux state,
+`--machine` on Linux, `CONTAINER_CONNECTION`, and any `CONTAINER_HOST` that is
+not a local `unix://` socket. It creates
 `${XDG_CONFIG_HOME:-~/.config}/al2023-systemd-toolchain` with mode `0700`
 (override with `--recipe-dir DIR` outside the kit), builds
 `localhost/al2023-systemd:1.0.0`, inspects its exact image ID, and atomically
 writes both `al2023-systemd-1.0.0.json` and
-`al2023-mirror-2023.12.20261120-x86_64.json`. Useful options:
+`al2023-mirror-2023.12.20261120-<arch>.json`. Useful options:
+- `--arch x86_64|aarch64`: override architecture auto-detection (`amd64`/`x64` and `arm64` are normalized; full builds require matching host architecture);
+- `--machine NAME`: select the Podman Machine on macOS (default: `$SANDBOX_CONTAINER_MACOS_MACHINE` or `podman-machine-default`; macOS only);
 - `--recipe-dir DIR`: write into a private directory outside the kit;
 - `--ca-bundle FILE`: custom CA bundle for the build;
 - `--mirror-name NAME`: install the mirror profile under a custom name (default `al2023`);
@@ -158,11 +176,12 @@ podman machine list
 ```
 
 `build.ps1` validates options on Windows, runs
-`build.sh --no-mirror --no-register-hint` inside the Podman Machine via
-`podman machine ssh` against the machine's rootless engine and CA bundle, and
-then atomically writes `al2023-mirror-2023.12.20261120-x86_64.json` (LF, UTF-8
-without BOM) natively on Windows under `%LOCALAPPDATA%\al2023-systemd-toolchain`.
-Supported parameters: `-Machine` (default `podman-machine-default`),
+`build.sh --arch <arch> --no-mirror --no-register-hint` inside the Podman
+Machine via `podman machine ssh` against the machine's rootless engine and CA
+bundle, and then atomically writes `al2023-mirror-2023.12.20261120-<arch>.json`
+(LF, UTF-8 without BOM) natively on Windows under
+`%LOCALAPPDATA%\al2023-systemd-toolchain`. Supported parameters: `-Arch`
+(`x86_64` or `aarch64`), `-Machine` (default `podman-machine-default`),
 `-RecipeDir` (on a drive letter outside the kit), `-MirrorName` (default
 `al2023`), `-MirrorDefault`, `-MirrorOnly` (writes only the mirror profile on
 Windows without invoking Podman Machine), and `-NoRegisterHint`.
@@ -193,6 +212,54 @@ and `--container-mirror list`, `verify al2023`, `remove al2023`). If you
 recreate the Podman Machine, its images and toolchain/mirror libraries are
 removed: rerun `--container-setup`, then `.\build.ps1` and register both files
 again.
+
+### macOS (Apple Silicon Podman Machine)
+
+Use this workflow from a native macOS terminal (`zsh` or `bash`) on Apple
+Silicon (`arm64` / `aarch64`) when running Podman Desktop's Linux Podman
+Machine with a `sandbox-ref-47+` managed sandbox command (`sandbox-ref-48+`
+required for SELinux-enforcing Podman Machine Linux guests).
+
+Prerequisites:
+- a running rootless Podman Machine (`podman machine list`) and a configured
+  macOS sandbox wrapper (`--container-install` / `--container-setup`,
+  `sandbox-ref-48+` recommended) with an engine image that supports nested
+  systemd cgroup delegation;
+- Python 3 on macOS (also required by the sandbox wrapper);
+- keep this checkout and `--recipe-dir` under a host path shared with the
+  Podman Machine at the same absolute path (such as
+  `~/kits/al2023-systemd-toolchain` and the default
+  `~/.config/al2023-systemd-toolchain`, or an explicitly shared `--volume`),
+  outside every sandbox workspace;
+- network access to public ECR and `cdn.amazonlinux.com` from the Podman
+  Machine during the build and optional mirror verification (behind a
+  TLS-intercepting proxy, import your CA into the Podman Machine and enable
+  host CA trust in `--container-setup`, or pass `--ca-bundle` on a shared path).
+
+From a native macOS terminal:
+
+```bash
+git clone https://github.com/yarilc/al2023-systemd-toolchain.git ~/kits/al2023-systemd-toolchain
+cd ~/kits/al2023-systemd-toolchain
+./build.sh
+```
+
+`build.sh` automatically detects `Darwin` (`arm64` -> `aarch64`), checks that
+the selected rootless Podman Machine (`--machine`, defaulting to
+`$SANDBOX_CONTAINER_MACOS_MACHINE` or `podman-machine-default`) is running,
+delegates the native `aarch64` build inside the machine automatically (with
+SELinux-safe CA staging), writes `al2023-systemd-1.0.0.json` and
+`al2023-mirror-2023.12.20261120-aarch64.json` under
+`~/.config/al2023-systemd-toolchain` (mode `0700`), and prints the exact
+commands to run directly from your macOS terminal — no manual
+`podman machine ssh` is required. Run the printed `--container-toolchain add`
+command (and optionally `--container-mirror add` and `verify`) with any
+configured sandbox wrapper (`sandbox-container`, `claude-container`,
+`codex-container`, etc.), never from `~`.
+
+If you recreate the Podman Machine, its images and toolchain/mirror libraries
+are removed: rerun `--container-install` / `--container-setup`, then rerun
+`./build.sh` and register `al2023-systemd` and (optionally) `al2023` again.
 
 ## Verify systemd in the session (offline)
 
@@ -239,12 +306,17 @@ podman stop "$target"
 Amazon Linux 2023 uses a split CDN layout (`layout: "al2023-cdn"`): repository
 metadata is served from the release-locked GUID path while RPM package files are
 referenced by relative `../../../../../blobstore/<sha256>/<pkg>.rpm` paths under
-`https://cdn.amazonlinux.com/al2023/blobstore/`. In `mirror` or `provider`
-sessions, the sandbox dependency mirror serves both halves under:
+`https://cdn.amazonlinux.com/al2023/blobstore/`. In `mirror` or `provider` sessions, the sandbox dependency mirror serves both
+halves under:
 
-```text
-http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/x86_64/
-```
+- `x86_64`:
+  ```text
+  http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/x86_64/
+  ```
+- `aarch64`:
+  ```text
+  http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/aarch64/
+  ```
 
 **Explicit mirror activation.** Because `al2023-systemd` is an image-only
 toolchain (`default: false`), its `registries: ["al2023"]` metadata documents
@@ -297,11 +369,12 @@ bash tests/smoke-dnf-mirror.sh
 sandbox-container -c 'bash tests/smoke-dnf-mirror.sh'
 ```
 
-`tests/smoke-dnf-mirror.sh` derives the split-CDN path from
-`mirrors/al2023.json`, verifies rootless Podman and image presence, probes the
-local mirror `repomd.xml`, installs the package with `gpgcheck=1` and
-`RPM-GPG-KEY-amazon-linux-2023` inside a disposable container, verifies
-`--network=none` cannot reach the mirror, and removes its containers on exit.
+`tests/smoke-dnf-mirror.sh` derives the split-CDN path from the
+architecture-matched `mirrors/al2023.<arch>.json`, verifies rootless Podman and
+image presence, probes the local mirror `repomd.xml`, installs the package with
+`gpgcheck=1` and `RPM-GPG-KEY-amazon-linux-2023` inside a disposable container,
+verifies `--network=none` cannot reach the mirror, and removes its containers
+on exit.
 
 ## Host unit tests
 

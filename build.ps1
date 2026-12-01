@@ -18,6 +18,10 @@ letter. The script never changes the sandbox toolchain or mirror libraries: it
 prints separate commands to register al2023-systemd and optionally the mirror
 profile.
 
+.PARAMETER Arch
+Target Linux architecture: x86_64 or aarch64 (default: host architecture;
+amd64/x64 and arm64 are normalized).
+
 .PARAMETER Machine
 The Podman machine where the sandbox runs (default: podman-machine-default).
 
@@ -40,6 +44,7 @@ Omit installed paths and registration commands from the output.
 #>
 [CmdletBinding()]
 param(
+    [string]$Arch = '',
     [string]$Machine = 'podman-machine-default',
     [string]$RecipeDir = '',
     [AllowEmptyString()][string]$MirrorName = 'al2023',
@@ -115,6 +120,32 @@ function Get-RecipeField($Recipe, [string]$Field) {
     $property = $Recipe.PSObject.Properties[$Field]
     if ($null -eq $property) { return $null }
     return $property.Value
+}
+
+function Resolve-Architecture([string]$Requested) {
+    $raw = $Requested
+    if (-not $raw) {
+        try {
+            $raw = [string][Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+        } catch {
+            $raw = ''
+        }
+        if (-not $raw) {
+            if ($env:PROCESSOR_ARCHITEW6432) {
+                $raw = $env:PROCESSOR_ARCHITEW6432
+            } elseif ($env:PROCESSOR_ARCHITECTURE) {
+                $raw = $env:PROCESSOR_ARCHITECTURE
+            }
+        }
+    }
+    switch ($raw.ToLowerInvariant()) {
+        'x86_64' { return 'x86_64' }
+        'amd64' { return 'x86_64' }
+        'x64' { return 'x86_64' }
+        'aarch64' { return 'aarch64' }
+        'arm64' { return 'aarch64' }
+        default { return '' }
+    }
 }
 
 function ConvertTo-JsonString([string]$Value) {
@@ -221,11 +252,34 @@ if (-not $machineRecipeDir) {
         'Windows files only through drive letters, so choose a directory on a local drive (-RecipeDir)')
 }
 
+# Discover available architectures from mirrors\al2023.<arch>.json before invoking Podman.
+$mirrorsDir = Join-Path $kit 'mirrors'
+if (-not (Test-Path -LiteralPath $mirrorsDir -PathType Container)) {
+    Exit-Build ('no reviewed mirrors directory found under ' + $mirrorsDir)
+}
+$availableArches = @(
+    Get-ChildItem -LiteralPath $mirrorsDir -Filter ($DefaultMirrorName + '.*.json') -File |
+    ForEach-Object { $_.Name.Substring($DefaultMirrorName.Length + 1, $_.Name.Length - $DefaultMirrorName.Length - 6) } |
+    Sort-Object -Unique
+)
+if ($availableArches.Count -eq 0) {
+    Exit-Build ('no reviewed ' + $DefaultMirrorName + ' mirror profile found under ' + $mirrorsDir)
+}
+
+$selectedArch = Resolve-Architecture $Arch
+if (-not $selectedArch) {
+    Exit-Build ("unsupported architecture '" + $Arch + "'; use one of: " + ($availableArches -join ', '))
+}
+if ($availableArches -notcontains $selectedArch) {
+    Exit-Build ('no reviewed Amazon Linux 2023 mirror profile for architecture ' + $selectedArch +
+        '; available: ' + ($availableArches -join ', ') + ' (see README.md)')
+}
+
 # Validate mirror name and load AL2023 split-CDN mirror profile before invoking Podman.
 if (-not $MirrorName -or ($MirrorName -cnotmatch '^[a-z0-9][a-z0-9._-]{0,63}\z')) {
     Exit-Build ("invalid -MirrorName '" + $MirrorName + "': must match [a-z0-9][a-z0-9._-]{0,63}")
 }
-$sourceMirror = Join-Path (Join-Path $kit 'mirrors') ($DefaultMirrorName + '.json')
+$sourceMirror = Join-Path $mirrorsDir ($DefaultMirrorName + '.' + $selectedArch + '.json')
 if (-not (Test-Path -LiteralPath $sourceMirror -PathType Leaf)) {
     Exit-Build ('cannot read the kit''s mirror profile ' + $sourceMirror)
 }
@@ -339,7 +393,8 @@ if (-not $MirrorOnly.IsPresent) {
     # bundle, builds, and writes al2023-systemd-1.0.0.json; this script then
     # writes the mirror profile natively on Windows and prints Windows paths.
     $before = Get-WriteTime $recipe
-    $command = 'bash ' + (ConvertTo-ShellWord ($machineKit + '/build.sh')) + ' --recipe-dir ' +
+    $command = 'bash ' + (ConvertTo-ShellWord ($machineKit + '/build.sh')) + ' --arch ' +
+        (ConvertTo-ShellWord $selectedArch) + ' --recipe-dir ' +
         (ConvertTo-ShellWord $machineRecipeDir) + ' --no-mirror --no-register-hint'
     Write-Output ('Running build.sh in the Podman machine ' + $Machine)
     & podman.exe machine ssh $Machine $command
@@ -357,9 +412,9 @@ $mirrorProfile = Write-AtomicFile $RecipeDir $mirrorFileName $mirrorBytes
 
 Write-Output ''
 if ($MirrorOnly.IsPresent) {
-    Write-Output ('Installed the ' + $MirrorName + ' Amazon Linux 2023 RPM mirror profile (skipped image build: -MirrorOnly).')
+    Write-Output ('Installed the ' + $MirrorName + ' Amazon Linux 2023 RPM mirror profile (' + $selectedArch + '; skipped image build: -MirrorOnly).')
 } else {
-    Write-Output ('Built localhost/' + $Tool + ':' + $Version + ' and installed the ' + $MirrorName + ' Amazon Linux 2023 RPM mirror profile.')
+    Write-Output ('Built localhost/' + $Tool + ':' + $Version + ' (' + $selectedArch + ') and installed the ' + $MirrorName + ' Amazon Linux 2023 RPM mirror profile.')
 }
 
 if (-not $NoRegisterHint.IsPresent) {

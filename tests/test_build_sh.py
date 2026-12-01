@@ -16,10 +16,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_SH = ROOT / 'build.sh'
 CONTAINERFILE = ROOT / 'Containerfile'
-MIRROR_PROFILE = ROOT / 'mirrors/al2023.json'
+MIRROR_PROFILE = ROOT / 'mirrors/al2023.x86_64.json'
+MIRROR_ARM64_PROFILE = ROOT / 'mirrors/al2023.aarch64.json'
 AL2023_RELEASE = '2023.12.20261120'
 AL2023_GUID = 'ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062'
 AL2023_CORE_URL = f'https://cdn.amazonlinux.com/al2023/core/guids/{AL2023_GUID}/x86_64/'
+AL2023_ARM64_CORE_URL = f'https://cdn.amazonlinux.com/al2023/core/guids/{AL2023_GUID}/aarch64/'
 AL2023_BLOBSTORE_URL = 'https://cdn.amazonlinux.com/al2023/blobstore/'
 SAMPLE_IMAGE_HEX = 'a' * 64
 SAMPLE_IMAGE_ID = f'sha256:{SAMPLE_IMAGE_HEX}'
@@ -68,21 +70,55 @@ def find_sandbox_container():
     return None
 
 
-def make_fake_podman(work, *, rootless='true', build_rc=0, inspect_id=SAMPLE_IMAGE_ID, inspect_rc=0):
+def make_fake_podman(
+    work,
+    *,
+    rootless='true',
+    selinux='false',
+    build_rc=0,
+    inspect_id=SAMPLE_IMAGE_ID,
+    inspect_rc=0,
+    capture_secret=False,
+):
     """Create a mock podman binary and dummy CA bundle inside work."""
     fake_bin = work / 'fake-bin'
     fake_bin.mkdir(mode=0o700, exist_ok=True)
     log_file = work / 'podman.log'
-    if log_file.exists():
-        log_file.unlink()
+    secret_log = work / 'secret-check.json'
+    for f in (log_file, secret_log):
+        if f.exists():
+            f.unlink()
     podman = fake_bin / 'podman'
+    secret_snippet = ''
+    if capture_secret:
+        secret_snippet = (
+            '    for arg in "$@"; do\n'
+            '      case "$arg" in\n'
+            '        id=build-ca,src=*)\n'
+            '          src=${arg#id=build-ca,src=}\n'
+            f'          python3 -c "import json, os, stat, sys; p = sys.argv[1]; d = os.path.dirname(p); '
+            f'open(sys.argv[2], \'w\', encoding=\'utf-8\').write(json.dumps({{\'src\': p, \'dir\': d, '
+            f'\'file_mode\': stat.S_IMODE(os.stat(p).st_mode), \'dir_mode\': stat.S_IMODE(os.stat(d).st_mode), '
+            f'\'bytes\': open(p, \'rb\').read().decode(\'utf-8\')}}))" "$src" {str(secret_log)!r}\n'
+            '          ;;\n'
+            '      esac\n'
+            '    done\n'
+        )
     podman.write_text(
         '#!/usr/bin/env bash\n'
         'set -euo pipefail\n'
         f'printf "%s\\n" "$*" >> {str(log_file)!r}\n'
         'case "${1:-}" in\n'
-        f'  info) echo {rootless!r}; exit 0 ;;\n'
-        f'  build) exit {build_rc} ;;\n'
+        '  info)\n'
+        '    case "$*" in\n'
+        f'      *SELinuxEnabled*) echo {selinux!r}; exit 0 ;;\n'
+        f'      *) echo {rootless!r}; exit 0 ;;\n'
+        '    esac\n'
+        '    ;;\n'
+        '  build)\n'
+        f'{secret_snippet}'
+        f'    exit {build_rc}\n'
+        '    ;;\n'
         f'  image) echo {inspect_id!r}; exit {inspect_rc} ;;\n'
         'esac\n'
         'exit 1\n',
@@ -95,26 +131,31 @@ def make_fake_podman(work, *, rootless='true', build_rc=0, inspect_id=SAMPLE_IMA
 
 
 class ContainerfileAndMirrorTests(unittest.TestCase):
-    def test_al2023_mirror_profile_is_reviewed_split_cdn_schema_1(self):
-        profile = json.loads(MIRROR_PROFILE.read_text(encoding='utf-8'))
-        self.assertEqual(profile, {
-            'schema': 1,
-            'name': 'al2023',
-            'revision': f'{AL2023_RELEASE}-x86_64',
-            'default': False,
-            'upstreams': [
-                {
-                    'id': 'core',
-                    'ecosystem': 'rpm',
-                    'base_url': AL2023_CORE_URL,
-                    'layout': 'al2023-cdn',
-                    'artifact_bases': [
-                        {'base_url': AL2023_BLOBSTORE_URL},
+    def test_al2023_mirror_profiles_are_reviewed_split_cdn_schema_1(self):
+        for path, arch, core_url in (
+            (MIRROR_PROFILE, 'x86_64', AL2023_CORE_URL),
+            (MIRROR_ARM64_PROFILE, 'aarch64', AL2023_ARM64_CORE_URL),
+        ):
+            with self.subTest(mirror=path.name):
+                profile = json.loads(path.read_text(encoding='utf-8'))
+                self.assertEqual(profile, {
+                    'schema': 1,
+                    'name': 'al2023',
+                    'revision': f'{AL2023_RELEASE}-{arch}',
+                    'default': False,
+                    'upstreams': [
+                        {
+                            'id': 'core',
+                            'ecosystem': 'rpm',
+                            'base_url': core_url,
+                            'layout': 'al2023-cdn',
+                            'artifact_bases': [
+                                {'base_url': AL2023_BLOBSTORE_URL},
+                            ],
+                        }
                     ],
-                }
-            ],
-        })
-        self.assertNotIn('addresses', profile)
+                })
+                self.assertNotIn('addresses', profile)
 
     def test_mirror_revision_matches_containerfile_release_lock_and_containerignore(self):
         cf_text = CONTAINERFILE.read_text(encoding='utf-8')
@@ -123,8 +164,9 @@ class ContainerfileAndMirrorTests(unittest.TestCase):
         self.assertIsNotNone(rel_match)
         self.assertIsNotNone(sys_match)
         self.assertEqual(rel_match.group(1), sys_match.group(1))
-        profile = json.loads(MIRROR_PROFILE.read_text(encoding='utf-8'))
-        self.assertTrue(profile['revision'].startswith(rel_match.group(1) + '-'))
+        for mirror_path in (MIRROR_PROFILE, MIRROR_ARM64_PROFILE):
+            profile = json.loads(mirror_path.read_text(encoding='utf-8'))
+            self.assertTrue(profile['revision'].startswith(rel_match.group(1) + '-'))
 
         ignore_lines = [line.strip() for line in (ROOT / '.containerignore').read_text(encoding='utf-8').splitlines()]
         self.assertIn('mirrors', ignore_lines)
@@ -181,15 +223,15 @@ class BuildShTests(unittest.TestCase):
     def test_help_exits_zero(self):
         result = self.run_build('--help')
         self.assertEqual(result.returncode, 0, result.stderr)
-        for flag in ('--recipe-dir', '--ca-bundle', '--mirror-name', '--mirror-default',
-                     '--mirror-only', '--no-mirror', '--no-register-hint'):
+        for flag in ('--arch', '--machine', '--recipe-dir', '--ca-bundle', '--mirror-name',
+                     '--mirror-default', '--mirror-only', '--no-mirror', '--no-register-hint'):
             self.assertIn(flag, result.stdout)
 
     def test_full_build_writes_recipe_and_mirror_in_0700_dir_with_separate_hints(self):
         work = self.require_trusted_work()
         home = work / 'home'
         home.mkdir(mode=0o700)
-        fake_bin, log_file, ca_file = make_fake_podman(work)
+        fake_bin, log_file, ca_file = make_fake_podman(work, capture_secret=True)
 
         result = self.run_build('--ca-bundle', str(ca_file), env=self.base_env(home, fake_bin))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -216,8 +258,16 @@ class BuildShTests(unittest.TestCase):
         self.assertTrue(any('--container-mirror add <file>' in note for note in recipe['notes']))
 
         calls = log_file.read_text(encoding='utf-8')
-        self.assertIn(f'--secret id=build-ca,src={ca_file}', calls)
+        self.assertNotIn(f'--secret id=build-ca,src={ca_file}', calls)
+        self.assertIn('--secret id=build-ca,src=', calls)
+        self.assertIn('/build-ca.pem', calls)
         self.assertIn('--tag localhost/al2023-systemd:1.0.0', calls)
+
+        secret_info = json.loads((work / 'secret-check.json').read_text(encoding='utf-8'))
+        self.assertEqual(secret_info['bytes'], ca_file.read_text(encoding='utf-8'))
+        self.assertEqual(secret_info['file_mode'], 0o400)
+        self.assertEqual(secret_info['dir_mode'], 0o700)
+        self.assertFalse(Path(secret_info['dir']).exists(), 'CA stage dir was not cleaned up')
 
         tc_idx = result.stdout.find('--container-toolchain add ' + str(recipe_out))
         mirror_idx = result.stdout.find('--container-mirror add ' + str(mirror_out))
@@ -225,6 +275,178 @@ class BuildShTests(unittest.TestCase):
         self.assertGreater(mirror_idx, tc_idx)
         self.assertIn('sandbox-container --container-mirror verify al2023', result.stdout)
         self.assertIn('.sandbox-mirrors.json', result.stdout)
+
+    def test_selinux_enforcing_labels_build_ca_stage_and_cleans_up_on_failure(self):
+        work = self.require_trusted_work()
+        out_dir = work / 'selinux-out'
+        fake_bin, log_file, ca_file = make_fake_podman(work, selinux='true', capture_secret=True)
+        chcon_log = work / 'chcon.log'
+
+        # Case 1: unlabeled stage directory -> chcon called before podman build
+        (fake_bin / 'stat').write_text('#!/bin/sh\necho "unconfined_u:object_r:user_tmp_t:s0"\n', encoding='utf-8')
+        (fake_bin / 'findmnt').write_text('#!/bin/sh\necho "rw,relatime"\n', encoding='utf-8')
+        (fake_bin / 'chcon').write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> {str(chcon_log)!r}\nexit 0\n', encoding='utf-8'
+        )
+        for tool in ('stat', 'findmnt', 'chcon'):
+            os.chmod(fake_bin / tool, 0o755)
+
+        res = self.run_build('--recipe-dir', str(out_dir), '--ca-bundle', str(ca_file), '--no-register-hint',
+                             env=self.base_env(work, fake_bin))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        secret_info = json.loads((work / 'secret-check.json').read_text(encoding='utf-8'))
+        chcon_calls = chcon_log.read_text(encoding='utf-8')
+        self.assertIn(f'-t container_file_t -l s0 -- {secret_info["dir"]}', chcon_calls)
+        self.assertFalse(Path(secret_info['dir']).exists())
+
+        # Case 2: fixed context= mount -> chcon skipped
+        chcon_log.unlink()
+        (fake_bin / 'findmnt').write_text(
+            '#!/bin/sh\necho "rw,context=system_u:object_r:container_file_t:s0"\n', encoding='utf-8'
+        )
+        res_ctx = self.run_build('--recipe-dir', str(out_dir), '--ca-bundle', str(ca_file), '--no-register-hint',
+                                 env=self.base_env(work, fake_bin))
+        self.assertEqual(res_ctx.returncode, 0, res_ctx.stderr)
+        self.assertFalse(chcon_log.exists(), 'chcon should not run on fixed-context mount')
+
+        # Case 3: chcon failure aborts before podman build and cleans up stage dir
+        log_file.unlink()
+        (fake_bin / 'findmnt').write_text('#!/bin/sh\necho "rw,relatime"\n', encoding='utf-8')
+        (fake_bin / 'chcon').write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> {str(chcon_log)!r}\nexit 1\n', encoding='utf-8'
+        )
+        res_fail = self.run_build('--recipe-dir', str(work / 'selinux-fail'), '--ca-bundle', str(ca_file),
+                                  env=self.base_env(work, fake_bin))
+        self.assertNotEqual(res_fail.returncode, 0)
+        self.assertIn('container label', res_fail.stderr)
+        self.assertNotIn('build ', log_file.read_text(encoding='utf-8'))
+        failed_stage = chcon_log.read_text(encoding='utf-8').strip().split()[-1]
+        self.assertFalse(Path(failed_stage).exists(), 'failed stage dir not cleaned up')
+
+        # Case 4: unverifiable SELinux state fails before building
+        fake_bin_bad, log_bad, ca_bad = make_fake_podman(work, selinux='maybe')
+        res_bad = self.run_build('--recipe-dir', str(work / 'selinux-bad'), '--ca-bundle', str(ca_bad),
+                                 env=self.base_env(work, fake_bin_bad))
+        self.assertNotEqual(res_bad.returncode, 0)
+        self.assertIn('SELinux', res_bad.stderr)
+        self.assertNotIn('build ', log_bad.read_text(encoding='utf-8'))
+
+    def test_aarch64_mirror_only_and_architecture_validation(self):
+        work = self.require_trusted_work()
+        for requested in ('aarch64', 'arm64'):
+            with self.subTest(arch=requested):
+                out_dir = work / f'arm-{requested}'
+                res = self.run_build('--mirror-only', '--arch', requested, '--recipe-dir', str(out_dir),
+                                     env=self.base_env(work))
+                self.assertEqual(res.returncode, 0, res.stderr)
+                mirror_out = out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json'
+                self.assertEqual(mirror_out.read_bytes(), MIRROR_ARM64_PROFILE.read_bytes())
+                self.assertIn('(aarch64;', res.stdout)
+
+        # Unsupported arch rejected before writing
+        bad_dir = work / 'bad-arch'
+        res_bad = self.run_build('--mirror-only', '--arch', 'riscv64', '--recipe-dir', str(bad_dir),
+                                 env=self.base_env(work))
+        self.assertNotEqual(res_bad.returncode, 0)
+        self.assertIn('aarch64', res_bad.stderr)
+        self.assertIn('x86_64', res_bad.stderr)
+        self.assertFalse(bad_dir.exists())
+
+        # Non-native --arch rejected on full build before invoking Podman
+        fake_bin, log_file, ca_file = make_fake_podman(work)
+        mismatch_dir = work / 'mismatch-arch'
+        res_mis = self.run_build('--arch', 'aarch64', '--recipe-dir', str(mismatch_dir),
+                                 '--ca-bundle', str(ca_file), env=self.base_env(work, fake_bin))
+        self.assertNotEqual(res_mis.returncode, 0)
+        self.assertIn('does not match host architecture', res_mis.stderr)
+        self.assertFalse(log_file.exists())
+
+        # --machine rejected on Linux
+        res_mach = self.run_build('--machine', 'custom-vm', '--mirror-only', '--recipe-dir', str(bad_dir),
+                                  env=self.base_env(work))
+        self.assertNotEqual(res_mach.returncode, 0)
+        self.assertIn('macOS', res_mach.stderr)
+
+    def test_macos_darwin_delegates_build_via_podman_machine_ssh(self):
+        work = self.require_trusted_work()
+        home = work / 'mac-home'
+        home.mkdir(mode=0o700)
+        out_dir = work / 'mac-out'
+        fake_bin = work / 'mac-bin'
+        fake_bin.mkdir(mode=0o700)
+        ssh_log = work / 'mac-podman.log'
+
+        # Stub uname to report Darwin + arm64
+        fake_uname = fake_bin / 'uname'
+        fake_uname.write_text(
+            '#!/bin/sh\n'
+            'if [ "${1:-}" = "-s" ]; then echo Darwin; else echo arm64; fi\n',
+            encoding='utf-8',
+        )
+        os.chmod(fake_uname, 0o755)
+
+        # Stub podman machine inspect + machine ssh (writing the expected guest recipe)
+        fake_podman = fake_bin / 'podman'
+        fake_podman.write_text(
+            '#!/usr/bin/env bash\n'
+            'set -euo pipefail\n'
+            f'printf "%s\\n" "$*" >> {str(ssh_log)!r}\n'
+            'if [ "${1:-}" = "machine" ] && [ "${2:-}" = "inspect" ]; then\n'
+            '  [ -z "${CONTAINER_HOST:-}" ] && [ -z "${CONTAINER_CONNECTION:-}" ] || exit 9\n'
+            '  printf \'[{"Name":"%s","State":"running","Rootful":false}]\\n\' "$3"\n'
+            '  exit 0\n'
+            'fi\n'
+            'if [ "${1:-}" = "machine" ] && [ "${2:-}" = "ssh" ]; then\n'
+            f'  mkdir -p {str(out_dir)!r}\n'
+            f'  printf \'{{"schema":2,"name":"al2023-systemd","version":"1.0.0","default":false,'
+            f'"images":[{{"local":"{SAMPLE_IMAGE_ID}","name":"localhost/al2023-systemd:1.0.0"}}],'
+            f'"registries":["al2023"],"check":["true"],"notes":["n"]}}\\n\' > {str(out_dir / "al2023-systemd-1.0.0.json")!r}\n'
+            '  exit 0\n'
+            'fi\n'
+            'exit 1\n',
+            encoding='utf-8',
+        )
+        os.chmod(fake_podman, 0o755)
+
+        env = self.base_env(home, fake_bin)
+        env['CONTAINER_HOST'] = 'tcp://127.0.0.1:9999'
+        env['SANDBOX_CONTAINER_MACOS_MACHINE'] = 'dev-vm'
+        res = self.run_build('--recipe-dir', str(out_dir), env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+        calls = ssh_log.read_text(encoding='utf-8')
+        self.assertIn('machine inspect dev-vm', calls)
+        self.assertIn('machine ssh dev-vm bash ', calls)
+        self.assertIn('--arch aarch64', calls)
+        self.assertIn('--no-mirror --no-register-hint', calls)
+        self.assertEqual(
+            (out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json').read_bytes(),
+            MIRROR_ARM64_PROFILE.read_bytes(),
+        )
+        self.assertIn('--container-toolchain add ' + str(out_dir / 'al2023-systemd-1.0.0.json'), res.stdout)
+        self.assertIn('--container-mirror add ' + str(out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json'), res.stdout)
+
+        # Stopped machine fails cleanly before ssh or writing mirror
+        fake_podman.write_text(
+            '#!/usr/bin/env bash\n'
+            'printf \'[{"Name":"%s","State":"stopped","Rootful":false}]\\n\' "$3"\n',
+            encoding='utf-8',
+        )
+        stopped_dir = work / 'mac-stopped'
+        res_stop = self.run_build('--recipe-dir', str(stopped_dir), env=env)
+        self.assertNotEqual(res_stop.returncode, 0)
+        self.assertIn('stopped', res_stop.stderr)
+        self.assertFalse(stopped_dir.exists())
+
+        # --mirror-only on Darwin arm64 writes aarch64 mirror without touching podman
+        fake_podman.write_text('#!/bin/sh\nexit 99\n', encoding='utf-8')
+        mo_dir = work / 'mac-mirror-only'
+        res_mo = self.run_build('--mirror-only', '--recipe-dir', str(mo_dir), env=env)
+        self.assertEqual(res_mo.returncode, 0, res_mo.stderr)
+        self.assertEqual(
+            (mo_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json').read_bytes(),
+            MIRROR_ARM64_PROFILE.read_bytes(),
+        )
 
     def test_mirror_only_installs_mirror_without_podman(self):
         work = self.require_trusted_work()
@@ -490,7 +712,8 @@ class BuildShTests(unittest.TestCase):
         (kit_copy / 'tests').mkdir(parents=True)
         shutil.copy2(BUILD_SH, kit_copy / 'build.sh')
         shutil.copy2(CONTAINERFILE, kit_copy / 'Containerfile')
-        shutil.copy2(MIRROR_PROFILE, kit_copy / 'mirrors/al2023.json')
+        shutil.copy2(MIRROR_PROFILE, kit_copy / 'mirrors/al2023.x86_64.json')
+        shutil.copy2(MIRROR_ARM64_PROFILE, kit_copy / 'mirrors/al2023.aarch64.json')
 
         result = self.run_build('--ca-bundle', str(ca_file),
                                 script=kit_copy / 'build.sh', env=self.base_env(home, fake_bin))
@@ -523,7 +746,8 @@ class SandboxCrossValidationTests(unittest.TestCase):
             (kit_copy / 'tests').mkdir(parents=True)
             shutil.copy2(BUILD_SH, kit_copy / 'build.sh')
             shutil.copy2(CONTAINERFILE, kit_copy / 'Containerfile')
-            shutil.copy2(MIRROR_PROFILE, kit_copy / 'mirrors/al2023.json')
+            shutil.copy2(MIRROR_PROFILE, kit_copy / 'mirrors/al2023.x86_64.json')
+            shutil.copy2(MIRROR_ARM64_PROFILE, kit_copy / 'mirrors/al2023.aarch64.json')
 
             env = {
                 'PATH': f"{fake_bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
@@ -540,6 +764,17 @@ class SandboxCrossValidationTests(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, res.stderr)
 
+            arm_res = subprocess.run(
+                ['bash', str(kit_copy / 'build.sh'), '--mirror-only', '--arch', 'aarch64',
+                 '--mirror-name', 'al2023-arm64', '--no-register-hint'],
+                cwd=str(kit_copy),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(arm_res.returncode, 0, arm_res.stderr)
+
             custom_res = subprocess.run(
                 ['bash', str(kit_copy / 'build.sh'), '--mirror-only',
                  '--mirror-name', 'corporate-al2023', '--mirror-default', '--no-register-hint'],
@@ -554,6 +789,7 @@ class SandboxCrossValidationTests(unittest.TestCase):
             out_dir = home / '.config/al2023-systemd-toolchain'
             recipe_out = out_dir / 'al2023-systemd-1.0.0.json'
             mirror_out = out_dir / f'al2023-mirror-{AL2023_RELEASE}-x86_64.json'
+            arm_mirror_out = out_dir / f'al2023-arm64-mirror-{AL2023_RELEASE}-aarch64.json'
             custom_mirror_out = out_dir / f'corporate-al2023-mirror-{AL2023_RELEASE}-x86_64.json'
 
             ws_default = work / 'ws-default'
@@ -569,11 +805,12 @@ from pathlib import Path
 sandbox = Path(sys.argv[1])
 recipe_path = Path(sys.argv[2])
 mirror_path = Path(sys.argv[3])
-custom_mirror_path = Path(sys.argv[4])
-ws_default = Path(sys.argv[5])
-ws_selected = Path(sys.argv[6])
-client_dir = Path(sys.argv[7])
-guid = sys.argv[8]
+arm_mirror_path = Path(sys.argv[4])
+custom_mirror_path = Path(sys.argv[5])
+ws_default = Path(sys.argv[6])
+ws_selected = Path(sys.argv[7])
+client_dir = Path(sys.argv[8])
+guid = sys.argv[9]
 
 sys.path.insert(0, str(sandbox / 'setup'))
 sys.path.insert(0, str(sandbox / 'network'))
@@ -591,14 +828,18 @@ assert recipe['default'] is False
 assert recipe['registries'] == ['al2023']
 
 assert mirrors.main(['add', str(mirror_path)], env=os.environ) == 0
+assert mirrors.main(['add', str(arm_mirror_path)], env=os.environ) == 0
 assert mirrors.main(['add', str(custom_mirror_path)], env=os.environ) == 0
 
 lib = mirrors.library_path(os.environ)
 installed = mirrors.installed_profiles(lib)
-assert set(installed) == {'al2023', 'corporate-al2023'}, installed
+assert set(installed) == {'al2023', 'al2023-arm64', 'corporate-al2023'}, installed
 assert installed['al2023']['default'] is False
+assert installed['al2023-arm64']['default'] is False
+assert installed['al2023-arm64']['revision'].endswith('-aarch64')
 assert installed['corporate-al2023']['default'] is True
 assert installed['al2023']['upstreams'][0]['layout'] == 'al2023-cdn'
+assert installed['al2023-arm64']['upstreams'][0]['layout'] == 'al2023-cdn'
 assert installed['corporate-al2023']['upstreams'][0]['layout'] == 'al2023-cdn'
 
 snap_default = mirrors.selection_snapshot(ws_default, [ws_default], [], os.environ)
@@ -607,11 +848,15 @@ assert set(snap_default['profiles']) == {'corporate-al2023'}, snap_default
 snap_selected = mirrors.selection_snapshot(ws_selected, [ws_selected], [], os.environ)
 assert set(snap_selected['profiles']) == {'corporate-al2023', 'al2023'}, snap_selected
 
-# Verify split-CDN routing for both repodata metadata and blobstore RPM artifacts.
+# Verify split-CDN routing for both x86_64 and aarch64 metadata and blobstore RPM artifacts.
 meta_route = mirror.route(f'/mirror/al2023/core/al2023/core/guids/{guid}/x86_64/repodata/repomd.xml', installed)
 assert meta_route.url == f'https://cdn.amazonlinux.com/al2023/core/guids/{guid}/x86_64/repodata/repomd.xml', meta_route.url
+arm_meta_route = mirror.route(f'/mirror/al2023-arm64/core/al2023/core/guids/{guid}/aarch64/repodata/repomd.xml', installed)
+assert arm_meta_route.url == f'https://cdn.amazonlinux.com/al2023/core/guids/{guid}/aarch64/repodata/repomd.xml', arm_meta_route.url
 blob_route = mirror.route('/mirror/al2023/core/al2023/blobstore/' + 'b' * 64 + '/tree-1.8.0-1.amzn2023.x86_64.rpm', installed)
 assert blob_route.url == 'https://cdn.amazonlinux.com/al2023/blobstore/' + 'b' * 64 + '/tree-1.8.0-1.amzn2023.x86_64.rpm', blob_route.url
+arm_blob_route = mirror.route('/mirror/al2023-arm64/core/al2023/blobstore/' + 'c' * 64 + '/tree-1.8.0-1.amzn2023.aarch64.rpm', installed)
+assert arm_blob_route.url == 'https://cdn.amazonlinux.com/al2023/blobstore/' + 'c' * 64 + '/tree-1.8.0-1.amzn2023.aarch64.rpm', arm_blob_route.url
 
 rpm_env = mirror_settings.settings(client_dir, {'al2023': installed['al2023']})
 assert rpm_env == {}, rpm_env
@@ -619,8 +864,8 @@ assert rpm_env == {}, rpm_env
             xval = subprocess.run(
                 [sys.executable, '-I', '-c', checker,
                  str(sandbox_root), str(recipe_out), str(mirror_out),
-                 str(custom_mirror_out), str(ws_default), str(ws_selected),
-                 str(work / 'client'), AL2023_GUID],
+                 str(arm_mirror_out), str(custom_mirror_out), str(ws_default),
+                 str(ws_selected), str(work / 'client'), AL2023_GUID],
                 cwd=str(kit_copy / 'tests'),
                 env=env,
                 capture_output=True,
@@ -737,6 +982,17 @@ class SmokeScriptTests(unittest.TestCase):
         self.assertIn('Amazon Linux 2023 DNF mirror smoke test passed (jq via corporate-al2023).', res_custom.stdout)
         self.assertIn('/mirror/corporate-al2023' + repomd_suffix, seen)
 
+    def test_smoke_dnf_mirror_selects_aarch64_path_on_arm64(self):
+        arm_repomd = f'/mirror/al2023/core/al2023/core/guids/{AL2023_GUID}/aarch64/repodata/repomd.xml'
+        port, seen = self.start_mock_mirror({arm_repomd})
+        fake_bin, _ = self.make_smoke_podman(image_exists=True, netnone_succeeds=False)
+        fake_uname = fake_bin / 'uname'
+        fake_uname.write_text('#!/bin/sh\necho aarch64\n', encoding='utf-8')
+        os.chmod(fake_uname, 0o755)
+        res = self.run_smoke(fake_bin=fake_bin, extra_env={'AL2023_MIRROR_BASE': f'http://127.0.0.1:{port}/mirror'})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(arm_repomd, seen)
+
     def test_smoke_dnf_mirror_reports_missing_image_without_creating_container(self):
         fake_bin, log_file = self.make_smoke_podman(image_exists=False)
         res = self.run_smoke(fake_bin=fake_bin)
@@ -792,14 +1048,24 @@ class ReadmeTests(unittest.TestCase):
     def test_readme_covers_platforms_split_cdn_mirror_activation_dnf_and_tests(self):
         text = (ROOT / 'README.md').read_text(encoding='utf-8')
         expected_repo = f'http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/{AL2023_GUID}/x86_64/'
+        expected_arm64_repo = f'http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/{AL2023_GUID}/aarch64/'
         for expected in (
             'Linux and WSL',
             'Windows (Podman Machine)',
+            'macOS (Apple Silicon Podman Machine)',
             'Containerfile',
-            'mirrors/al2023.json',
+            'mirrors/al2023.x86_64.json',
+            'mirrors/al2023.aarch64.json',
             f'al2023-mirror-{AL2023_RELEASE}-x86_64.json',
+            f'al2023-mirror-{AL2023_RELEASE}-aarch64.json',
+            'sandbox-ref-47+',
+            'sandbox-ref-48+',
+            'container_file_t:s0',
+            'podman machine ssh',
             './build.sh',
             '.\\build.ps1',
+            '--arch',
+            '--machine',
             '--recipe-dir',
             '--ca-bundle',
             '--mirror-name',
@@ -807,6 +1073,7 @@ class ReadmeTests(unittest.TestCase):
             '--mirror-only',
             '--no-mirror',
             '--no-register-hint',
+            '-Arch',
             '-Machine',
             '-RecipeDir',
             '-MirrorName',
@@ -825,6 +1092,7 @@ class ReadmeTests(unittest.TestCase):
             'layout: "al2023-cdn"',
             AL2023_BLOBSTORE_URL,
             expected_repo,
+            expected_arm64_repo,
             'gpgcheck=1',
             'RPM-GPG-KEY-amazon-linux-2023',
             '/toolchains/toolchains.md',

@@ -53,7 +53,17 @@ command -v python3 >/dev/null || fail 'python3 is required.'
 command -v podman >/dev/null || fail 'podman is required; run this test inside a sandbox session with a container engine.'
 
 project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-al2023_path=$(python3 -I - "$project_root/mirrors/al2023.json" <<'PY'
+arch_raw=$(uname -m)
+case "$arch_raw" in
+    x86_64|amd64) arch='x86_64' ;;
+    aarch64|arm64) arch='aarch64' ;;
+    *) arch='x86_64' ;;
+esac
+mirror_file=$project_root/mirrors/al2023.$arch.json
+[[ -f "$mirror_file" ]] || mirror_file=$project_root/mirrors/al2023.x86_64.json
+[[ -f "$mirror_file" ]] || fail "Could not find an AL2023 mirror profile under $project_root/mirrors."
+
+al2023_path=$(python3 -I - "$mirror_file" <<'PY'
 import json
 import sys
 from urllib.parse import urlsplit
@@ -64,7 +74,7 @@ if not path.endswith('/'):
     path += '/'
 print(path)
 PY
-) || fail 'Could not derive the AL2023 split-CDN repository path from mirrors/al2023.json.'
+) || fail "Could not derive the AL2023 split-CDN repository path from $mirror_file."
 
 mirror_base=${AL2023_MIRROR_BASE:-http://127.0.0.1:18081/mirror}
 mirror_base=${mirror_base%/}
