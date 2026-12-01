@@ -1,38 +1,62 @@
 <#
 .SYNOPSIS
 Builds localhost/al2023-systemd:1.0.0 in the Podman machine's rootless engine
-and writes its sandbox toolchain recipe outside the kit
-(README.md, Operators: Windows (Podman Machine)).
+and installs its sandbox toolchain recipe and companion Amazon Linux 2023
+split-CDN RPM mirror profile outside the kit (README.md, Operators: Windows
+(Podman Machine)).
 
 .DESCRIPTION
 Runs the kit's build.sh inside the Podman machine through podman machine ssh,
-as the machine's user. The build is the Linux one: the image lands in the
-rootless storage where the sandbox's toolchain command looks for local images,
-and the build's downloads trust the machine's CA bundle (on a network that
-re-signs TLS, import the Windows certificates once with
-podman machine set --import-native-ca). The machine reaches Windows files
-through its drive mounts (C:\ is /mnt/c), so the kit and the recipe directory
-must be on a drive letter. The script never changes the sandbox toolchain
-library: it prints the command that registers the recipe.
+as the machine's user, passing --no-mirror --no-register-hint so the image
+lands in the machine's rootless storage and al2023-systemd-1.0.0.json is
+written to the Windows output directory. Once the build succeeds (or directly
+when -MirrorOnly is passed, without needing Podman), the script atomically
+writes the companion Amazon Linux 2023 RPM mirror profile on Windows (LF,
+UTF-8 without BOM). The machine reaches Windows files through drive letters
+only (C:\ is /mnt/c), so the kit and output directory must be on a local drive
+letter. The script never changes the sandbox toolchain or mirror libraries: it
+prints separate commands to register al2023-systemd and optionally the mirror
+profile.
 
 .PARAMETER Machine
 The Podman machine where the sandbox runs (default: podman-machine-default).
 
 .PARAMETER RecipeDir
-Where to write al2023-systemd-1.0.0.json
+Where to write al2023-systemd-1.0.0.json and the mirror profile
 (default: %LOCALAPPDATA%\al2023-systemd-toolchain).
+
+.PARAMETER MirrorName
+Name of the installed mirror profile (default: al2023).
+
+.PARAMETER MirrorDefault
+Set "default": true on the installed mirror profile (default: false).
+
+.PARAMETER MirrorOnly
+Install only the AL2023 mirror profile on Windows without invoking Podman or
+rebuilding the image.
+
+.PARAMETER NoRegisterHint
+Omit installed paths and registration commands from the output.
 #>
 [CmdletBinding()]
 param(
     [string]$Machine = 'podman-machine-default',
-    [string]$RecipeDir = ''
+    [string]$RecipeDir = '',
+    [AllowEmptyString()][string]$MirrorName = 'al2023',
+    [switch]$MirrorDefault,
+    [switch]$MirrorOnly,
+    [switch]$NoRegisterHint
 )
 
 Set-StrictMode -Version 3
 $ErrorActionPreference = 'Stop'
 
+$Tool = 'al2023-systemd'
 $Version = '1.0.0'
+$DefaultMirrorName = 'al2023'
+$MaxProfileBytes = 65536
 $Wrappers = 'sandbox-container, claude-container, codex-container, opencode-container, pi-container or antigravity-container'
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 function Exit-Build([string]$Message) {
     [Console]::Error.WriteLine('build.ps1: ' + $Message)
@@ -86,39 +110,199 @@ function Get-WriteTime([string]$Path) {
     return $null
 }
 
-$kit = Get-FullPath $PSScriptRoot
+function Get-RecipeField($Recipe, [string]$Field) {
+    if ($Recipe -isnot [Management.Automation.PSCustomObject]) { return $null }
+    $property = $Recipe.PSObject.Properties[$Field]
+    if ($null -eq $property) { return $null }
+    return $property.Value
+}
 
-# The recipe must stay outside the kit: the sandbox refuses a recipe inside a
+function ConvertTo-JsonString([string]$Value) {
+    return '"' + $Value.Replace('\', '\\').Replace('"', '\"') + '"'
+}
+
+function Format-MirrorProfileJson(
+    [string]$ProfileName,
+    [string]$Revision,
+    [bool]$IsDefault,
+    [object[]]$UpstreamList
+) {
+    $items = @($UpstreamList)
+    $lines = New-Object System.Collections.Generic.List[string]
+    [void]$lines.Add('{')
+    [void]$lines.Add('  "schema": 1,')
+    [void]$lines.Add('  "name": ' + (ConvertTo-JsonString $ProfileName) + ',')
+    [void]$lines.Add('  "revision": ' + (ConvertTo-JsonString $Revision) + ',')
+    [void]$lines.Add('  "default": ' + $(if ($IsDefault) { 'true' } else { 'false' }) + ',')
+    [void]$lines.Add('  "upstreams": [')
+    for ($u = 0; $u -lt $items.Count; $u++) {
+        $item = $items[$u]
+        $artifacts = @()
+        if ($null -ne $item.ArtifactBaseUrls) {
+            $artifacts = @($item.ArtifactBaseUrls)
+        }
+        $fields = New-Object System.Collections.Generic.List[string]
+        [void]$fields.Add('      "id": ' + (ConvertTo-JsonString $item.Id))
+        [void]$fields.Add('      "ecosystem": ' + (ConvertTo-JsonString $item.Ecosystem))
+        [void]$fields.Add('      "base_url": ' + (ConvertTo-JsonString $item.BaseUrl))
+        if ($item.Layout) {
+            [void]$fields.Add('      "layout": ' + (ConvertTo-JsonString $item.Layout))
+        }
+        if ($artifacts.Count -gt 0) {
+            $artLines = New-Object System.Collections.Generic.List[string]
+            [void]$artLines.Add('      "artifact_bases": [')
+            for ($i = 0; $i -lt $artifacts.Count; $i++) {
+                $artComma = if ($i -lt ($artifacts.Count - 1)) { ',' } else { '' }
+                [void]$artLines.Add('        {"base_url": ' + (ConvertTo-JsonString $artifacts[$i]) + '}' + $artComma)
+            }
+            [void]$artLines.Add('      ]')
+            [void]$fields.Add(($artLines -join "`n"))
+        }
+        [void]$lines.Add('    {')
+        for ($f = 0; $f -lt $fields.Count; $f++) {
+            $fieldComma = if ($f -lt ($fields.Count - 1)) { ',' } else { '' }
+            [void]$lines.Add($fields[$f] + $fieldComma)
+        }
+        $uComma = if ($u -lt ($items.Count - 1)) { ',' } else { '' }
+        [void]$lines.Add('    }' + $uComma)
+    }
+    [void]$lines.Add('  ]')
+    [void]$lines.Add('}')
+    return ($lines -join "`n") + "`n"
+}
+
+function Write-AtomicFile([string]$Directory, [string]$FileName, [byte[]]$Bytes) {
+    $target = Join-Path $Directory $FileName
+    $staged = Join-Path $Directory ('.' + $FileName + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [void][IO.Directory]::CreateDirectory($Directory)
+        [IO.File]::WriteAllBytes($staged, $Bytes)
+        if ([IO.File]::Exists($target)) {
+            # [NullString]::Value: a plain $null would reach .NET as an empty backup path.
+            [IO.File]::Replace($staged, $target, [NullString]::Value)
+        } else {
+            [IO.File]::Move($staged, $target)
+        }
+    } catch {
+        $reason = $_.Exception.Message
+        Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        Exit-Build ('cannot write ' + $target + ': ' + $reason)
+    }
+    return $target
+}
+
+$kit = Get-FullPath $PSScriptRoot
+$machineKit = ConvertTo-MachinePath $kit
+if (-not $machineKit) {
+    Exit-Build ('the kit ' + $kit + ' is not on a drive letter; the Podman machine reaches Windows files only ' +
+        'through drive letters, so copy the kit to a local drive')
+}
+
+# The output files must stay outside the kit: the sandbox refuses files inside a
 # session's writable mounts, and the kit must not become a workspace.
 if (-not $RecipeDir) {
     if (-not $env:LOCALAPPDATA) { Exit-Build 'LOCALAPPDATA is not set; pass -RecipeDir' }
     $RecipeDir = Join-Path $env:LOCALAPPDATA 'al2023-systemd-toolchain'
 }
-$RecipeDir = Get-FullPath $RecipeDir
+# A relative -RecipeDir is relative to the PowerShell location, not to the process's directory.
+try {
+    $RecipeDir = Get-FullPath ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RecipeDir))
+} catch {
+    Exit-Build ('cannot use the recipe directory ' + $RecipeDir + ': ' + $_.Exception.Message +
+        '; choose a directory on a local drive (-RecipeDir)')
+}
 if (Test-Inside $RecipeDir $kit) {
     Exit-Build ('the recipe directory ' + $RecipeDir + ' is inside the kit; the sandbox refuses recipes inside a ' +
         "session's writable mounts, so choose a directory outside it (-RecipeDir)")
-}
-
-# build.sh runs in the machine, which reaches Windows files through drive letters only.
-$machineKit = ConvertTo-MachinePath $kit
-if (-not $machineKit) {
-    Exit-Build ('the kit ' + $kit + ' is not on a drive letter; the Podman machine reaches Windows files only ' +
-        'through drive letters, so copy the kit to a local drive')
 }
 $machineRecipeDir = ConvertTo-MachinePath $RecipeDir
 if (-not $machineRecipeDir) {
     Exit-Build ('the recipe directory ' + $RecipeDir + ' is not on a drive letter; the Podman machine reaches ' +
         'Windows files only through drive letters, so choose a directory on a local drive (-RecipeDir)')
 }
-$recipe = Join-Path $RecipeDir ('al2023-systemd-' + $Version + '.json')
 
-# The wrappers' --container-toolchain add refuses a recipe inside the directory
-# it runs from, or inside that directory's parent when setup saved the worktree
-# scope. The recipe is never inside the kit, so the kit is accepted unless its
-# parent contains the recipe, as with a kit cloned directly in the home
-# directory; the kit's tests directory, whose parent is the kit, is accepted
-# in every case.
+# Validate mirror name and load AL2023 split-CDN mirror profile before invoking Podman.
+if (-not $MirrorName -or ($MirrorName -cnotmatch '^[a-z0-9][a-z0-9._-]{0,63}\z')) {
+    Exit-Build ("invalid -MirrorName '" + $MirrorName + "': must match [a-z0-9][a-z0-9._-]{0,63}")
+}
+$sourceMirror = Join-Path (Join-Path $kit 'mirrors') ($DefaultMirrorName + '.json')
+if (-not (Test-Path -LiteralPath $sourceMirror -PathType Leaf)) {
+    Exit-Build ('cannot read the kit''s mirror profile ' + $sourceMirror)
+}
+try {
+    $mirrorRawBytes = [IO.File]::ReadAllBytes($sourceMirror)
+    $parsedMirror = $Utf8NoBom.GetString($mirrorRawBytes) | ConvertFrom-Json
+} catch {
+    Exit-Build ('cannot read ' + $sourceMirror + ': ' + $_.Exception.Message)
+}
+$sourceMirrorName = Get-RecipeField $parsedMirror 'name'
+if (-not (($sourceMirrorName -is [string]) -and ($sourceMirrorName -ceq $DefaultMirrorName))) {
+    Exit-Build ($sourceMirror + ' does not name the mirror profile ' + $DefaultMirrorName)
+}
+$mirrorRevision = Get-RecipeField $parsedMirror 'revision'
+if (-not (($mirrorRevision -is [string]) -and ($mirrorRevision -cmatch '^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}\z'))) {
+    Exit-Build ($sourceMirror + ' has no usable revision: ' + [string]$mirrorRevision)
+}
+$rawUpstreams = @(Get-RecipeField $parsedMirror 'upstreams')
+if ($rawUpstreams.Count -lt 1 -or $null -eq $rawUpstreams[0]) {
+    Exit-Build ($sourceMirror + ' defines no upstream')
+}
+
+$upstreamList = New-Object System.Collections.Generic.List[object]
+foreach ($rawUpstream in $rawUpstreams) {
+    $uId = Get-RecipeField $rawUpstream 'id'
+    $uEco = Get-RecipeField $rawUpstream 'ecosystem'
+    $uBaseUrl = Get-RecipeField $rawUpstream 'base_url'
+    $uLayout = Get-RecipeField $rawUpstream 'layout'
+    if (-not (($uId -is [string]) -and $uId) -or
+        -not (($uEco -is [string]) -and $uEco) -or
+        -not (($uBaseUrl -is [string]) -and $uBaseUrl)) {
+        Exit-Build ($sourceMirror + ' has an invalid upstream definition')
+    }
+    if ($null -ne $uLayout -and -not ($uLayout -is [string])) {
+        Exit-Build ($sourceMirror + ' has an invalid layout value')
+    }
+    $artifactBaseList = New-Object System.Collections.Generic.List[string]
+    $rawArtifacts = Get-RecipeField $rawUpstream 'artifact_bases'
+    if ($null -ne $rawArtifacts) {
+        foreach ($entry in @($rawArtifacts)) {
+            $entryUrl = Get-RecipeField $entry 'base_url'
+            if (-not (($entryUrl -is [string]) -and $entryUrl)) {
+                Exit-Build ($sourceMirror + ' has an invalid artifact_bases entry')
+            }
+            [void]$artifactBaseList.Add($entryUrl)
+        }
+    }
+    $layoutValue = ''
+    if ($null -ne $uLayout) { $layoutValue = [string]$uLayout }
+    [void]$upstreamList.Add([pscustomobject]@{
+        Id = $uId
+        Ecosystem = $uEco
+        BaseUrl = $uBaseUrl
+        Layout = $layoutValue
+        ArtifactBaseUrls = $artifactBaseList.ToArray()
+    })
+}
+[object[]]$validatedUpstreams = $upstreamList.ToArray()
+
+if (($MirrorName -ceq $DefaultMirrorName) -and (-not $MirrorDefault.IsPresent)) {
+    $mirrorBytes = $mirrorRawBytes
+} else {
+    $mirrorJson = Format-MirrorProfileJson $MirrorName $mirrorRevision $MirrorDefault.IsPresent $validatedUpstreams
+    $mirrorBytes = $Utf8NoBom.GetBytes($mirrorJson)
+}
+if ($mirrorBytes.Length -gt $MaxProfileBytes) {
+    Exit-Build 'mirror profile exceeds the 64 KiB sandbox limit'
+}
+$mirrorFileName = $MirrorName + '-mirror-' + $mirrorRevision + '.json'
+$recipe = Join-Path $RecipeDir ($Tool + '-' + $Version + '.json')
+
+# The wrappers' --container-toolchain add and --container-mirror add refuse
+# files inside the directory they run from, or inside that directory's parent
+# when setup saved the worktree scope. The output directory is never inside the
+# kit, so the kit is accepted unless its parent contains it, as with a kit
+# cloned directly in the home directory; the kit's tests directory, whose parent
+# is the kit, is accepted in every case.
 $registerDir = $kit
 $kitParent = [IO.Path]::GetDirectoryName($kit)
 if ($kitParent) { $kitParent = Get-FullPath $kitParent }
@@ -129,50 +313,85 @@ if (-not $kitParent -or (Test-Inside $recipe $kitParent)) {
     }
 }
 
-# The image must land in the machine's rootless storage, where the sandbox runs.
-if (-not (Get-Command -Name 'podman.exe' -CommandType Application -ErrorAction SilentlyContinue)) {
-    Exit-Build 'podman.exe was not found; install Podman Desktop and create a rootless machine (README.md)'
-}
-$state = ''
-$inspected = Invoke-Podman @('machine', 'inspect', $Machine)
-if ($LASTEXITCODE -eq 0) {
-    try {
-        # Windows PowerShell 5.1 returns a JSON array as one object: unroll it from a variable.
-        $parsed = ($inspected -join "`n") | ConvertFrom-Json
-        $state = [string](@($parsed)[0].State)
-    } catch {
-        $state = ''
+if (-not $MirrorOnly.IsPresent) {
+    # The image must land in the machine's rootless storage, where the sandbox runs.
+    if (-not (Get-Command -Name 'podman.exe' -CommandType Application -ErrorAction SilentlyContinue)) {
+        Exit-Build 'podman.exe was not found; install Podman Desktop and create a rootless machine (README.md)'
+    }
+    $state = ''
+    $inspected = Invoke-Podman @('machine', 'inspect', $Machine)
+    if ($LASTEXITCODE -eq 0) {
+        try {
+            # Windows PowerShell 5.1 returns a JSON array as one object: unroll it from a variable.
+            $parsed = ($inspected -join "`n") | ConvertFrom-Json
+            $state = [string](@($parsed)[0].State)
+        } catch {
+            $state = ''
+        }
+    }
+    if ($state -ne 'running') {
+        if (-not $state) { $state = 'missing' }
+        Exit-Build ('the Podman machine ' + $Machine + ' is ' + $state + '; start it with Podman Desktop or ' +
+            'podman machine start, then run build.ps1 again')
+    }
+
+    # build.sh checks the engine (rootless, not root), trusts the machine's CA
+    # bundle, builds, and writes al2023-systemd-1.0.0.json; this script then
+    # writes the mirror profile natively on Windows and prints Windows paths.
+    $before = Get-WriteTime $recipe
+    $command = 'bash ' + (ConvertTo-ShellWord ($machineKit + '/build.sh')) + ' --recipe-dir ' +
+        (ConvertTo-ShellWord $machineRecipeDir) + ' --no-mirror --no-register-hint'
+    Write-Output ('Running build.sh in the Podman machine ' + $Machine)
+    & podman.exe machine ssh $Machine $command
+    $code = $LASTEXITCODE
+    $after = Get-WriteTime $recipe
+    if ($code -ne 0 -or $null -eq $after -or $after -eq $before) {
+        $reason = 'exit code ' + $code
+        if ($code -eq 0) { $reason += ', but ' + $recipe + ' was not written' }
+        Exit-Build ('the build in the Podman machine failed (' + $reason + '); the machine saw the kit as ' +
+            $machineKit + ' and the recipe directory as ' + $machineRecipeDir)
     }
 }
-if ($state -ne 'running') {
-    if (-not $state) { $state = 'missing' }
-    Exit-Build ('the Podman machine ' + $Machine + ' is ' + $state + '; start it with Podman Desktop or ' +
-        'podman machine start, then run build.ps1 again')
-}
 
-# build.sh checks the engine (rootless, not root), trusts the machine's CA
-# bundle, builds, and writes the recipe; this script prints the Windows path.
-$before = Get-WriteTime $recipe
-$command = 'bash ' + (ConvertTo-ShellWord ($machineKit + '/build.sh')) + ' --recipe-dir ' +
-    (ConvertTo-ShellWord $machineRecipeDir) + ' --no-register-hint'
-Write-Output ('Running build.sh in the Podman machine ' + $Machine)
-& podman.exe machine ssh $Machine $command
-$code = $LASTEXITCODE
-$after = Get-WriteTime $recipe
-if ($code -ne 0 -or $null -eq $after -or $after -eq $before) {
-    $reason = 'exit code ' + $code
-    if ($code -eq 0) { $reason += ', but ' + $recipe + ' was not written' }
-    Exit-Build ('the build in the Podman machine failed (' + $reason + '); the machine saw the kit as ' +
-        $machineKit + ' and the recipe directory as ' + $machineRecipeDir)
-}
+$mirrorProfile = Write-AtomicFile $RecipeDir $mirrorFileName $mirrorBytes
 
 Write-Output ''
-Write-Output ('Recipe: ' + $recipe)
-Write-Output ''
-Write-Output ('Register the toolchain from PowerShell with any sandbox wrapper (' + $Wrappers + '), for example:')
-Write-Output ''
-Write-Output ('  Set-Location -LiteralPath ''' + $registerDir.Replace("'", "''") + '''')
-Write-Output ('  sandbox-container --container-toolchain add ''' + $recipe.Replace("'", "''") + '''')
-Write-Output ''
-Write-Output 'Run them as printed, not from your home directory: the wrappers refuse a recipe inside the directory they run from.'
-Write-Output 'Close running sessions that have a container engine before replacing an installed version.'
+if ($MirrorOnly.IsPresent) {
+    Write-Output ('Installed the ' + $MirrorName + ' Amazon Linux 2023 RPM mirror profile (skipped image build: -MirrorOnly).')
+} else {
+    Write-Output ('Built localhost/' + $Tool + ':' + $Version + ' and installed the ' + $MirrorName + ' Amazon Linux 2023 RPM mirror profile.')
+}
+
+if (-not $NoRegisterHint.IsPresent) {
+    $quotedDir = $registerDir.Replace("'", "''")
+    if (-not $MirrorOnly.IsPresent) {
+        Write-Output ('Recipe (' + $Tool + '): ' + $recipe)
+    }
+    Write-Output ('Mirror profile: ' + $mirrorProfile)
+    if (-not $MirrorOnly.IsPresent) {
+        Write-Output ''
+        Write-Output ('Register the toolchain from PowerShell with any sandbox wrapper (' + $Wrappers + '), for example:')
+        Write-Output ''
+        Write-Output ("  Set-Location -LiteralPath '" + $quotedDir + "'")
+        Write-Output ("  sandbox-container --container-toolchain add '" + $recipe.Replace("'", "''") + "'")
+        Write-Output ''
+        Write-Output 'Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):'
+    } else {
+        Write-Output ''
+        Write-Output ('Register and verify the Amazon Linux 2023 RPM mirror profile from PowerShell with any sandbox wrapper (' + $Wrappers + '), for example:')
+    }
+    Write-Output ''
+    Write-Output ("  Set-Location -LiteralPath '" + $quotedDir + "'")
+    Write-Output ("  sandbox-container --container-mirror add '" + $mirrorProfile.Replace("'", "''") + "'")
+    Write-Output ("  sandbox-container --container-mirror verify '" + $MirrorName.Replace("'", "''") + "'")
+    if (-not $MirrorDefault.IsPresent) {
+        Write-Output ''
+        Write-Output ('Note: ' + $Tool + ' is image-only (default: false), so activate ' + $MirrorName +
+            ' with -MirrorDefault or workspace .sandbox-mirrors.json ({"profiles": ["' + $MirrorName + '"]}).')
+    }
+    Write-Output ''
+    Write-Output 'Run registration commands as printed, not from your home directory: the wrappers refuse files inside the directory they run from.'
+    if (-not $MirrorOnly.IsPresent) {
+        Write-Output 'Close running sessions that have a container engine before replacing an installed image toolchain.'
+    }
+}
