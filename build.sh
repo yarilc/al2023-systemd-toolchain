@@ -10,7 +10,7 @@
 #                        (default: host architecture; amd64/x64/arm64 normalized;
 #                        full builds require the native architecture)
 #   --machine NAME       Podman Machine name on macOS
-#                        (default: $SANDBOX_CONTAINER_MACOS_MACHINE or
+#                        (default: $HULL_CORE_MACOS_MACHINE or
 #                        podman-machine-default; macOS only)
 #   --recipe-dir DIR     where to write al2023-systemd-<version>.json and the
 #                        mirror profile
@@ -39,7 +39,7 @@ VERSION='1.0.0'
 IMAGE="localhost/$TOOL:$VERSION"
 CA_CANDIDATES=(/etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt)
 CONTAINER_FILE_TYPE='container_file_t'
-WRAPPERS='sandbox-container, claude-container, codex-container, opencode-container, pi-container or antigravity-container'
+WRAPPERS='hull-core, hull-amber, hull-jade, hull-slate, hull-quartz or hull-cobalt'
 
 die() { printf 'build.sh: %s\n' "$*" >&2; exit 1; }
 
@@ -100,7 +100,7 @@ if [[ "$host_os" != 'Darwin' ]]; then
         die '--machine is only supported on macOS (Podman Machine)'
     fi
 else
-    machine=${machine:-${SANDBOX_CONTAINER_MACOS_MACHINE:-podman-machine-default}}
+    machine=${machine:-${HULL_CORE_MACOS_MACHINE:-podman-machine-default}}
     if [[ ! "$machine" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$ ]]; then
         die "invalid --machine name: $machine"
     fi
@@ -192,7 +192,7 @@ def check_target_not_symlink(target):
 
 
 def check_trusted_dir(target):
-    """Mirror sandbox-container/setup/common.py:trusted() before building or writing files."""
+    """Mirror hull-core/setup/common.py:trusted() before building or writing files."""
     uid = os.getuid()
     resolved = target.resolve(strict=False)
     for candidate in (target, *target.parents, resolved, *resolved.parents):
@@ -215,7 +215,7 @@ def check_trusted_dir(target):
                 die(f'unsafe ancestor directory {candidate}: not owned by your user or root; choose another --recipe-dir')
             if info.st_mode & 0o022:
                 die(f'unsafe directory permissions on {candidate} ({oct(stat.S_IMODE(info.st_mode))}): '
-                    'sandbox --container-mirror requires ancestors not writable by group or others '
+                    'sandbox --hull-mirror requires ancestors not writable by group or others '
                     f'(fix with chmod 700 {shlex.quote(str(candidate))} or pass --recipe-dir)')
 
 
@@ -323,7 +323,7 @@ if mode == 'preflight':
     sys.exit(0)
 
 # Create output directory privately (0700) when installing a mirror profile so
-# sandbox --container-mirror add trusted() checks succeed.
+# sandbox --hull-mirror add trusted() checks succeed.
 if not no_mirror:
     old_umask = os.umask(0o077)
     try:
@@ -366,7 +366,7 @@ elif not mirror_only:
         'notes': [
             'Amazon Linux 2023 systemd target for end-to-end service tests.',
             'Start the registered image with podman run --detach --systemd=always --network=none --pull=never IMAGE.',
-            f'In mirror or provider mode, enable Amazon Linux 2023 DNF downloads with --container-mirror add <file> (for example {default_mirror_filename} from al2023-systemd-toolchain) and select it via default or .sandbox-mirrors.json.',
+            f'In mirror or provider mode, enable Amazon Linux 2023 DNF downloads with --hull-mirror add <file> (for example {default_mirror_filename} from al2023-systemd-toolchain) and select it via default or .hull-mirrors.json.',
         ],
     }
     recipe_bytes = (json.dumps(recipe_obj, indent=2) + '\n').encode('utf-8')
@@ -394,17 +394,17 @@ if register_hint:
         print(f'Mirror profile: {mirror_path}')
     if recipe_path is not None:
         print(f'\nRegister the toolchain with any sandbox wrapper ({wrappers}), for example:\n')
-        print(f'  cd {shlex.quote(str(register_dir))} && sandbox-container --container-toolchain add {shlex.quote(str(recipe_path))}')
+        print(f'  cd {shlex.quote(str(register_dir))} && hull-core --hull-toolchain add {shlex.quote(str(recipe_path))}')
     if mirror_path is not None:
         if recipe_path is not None:
             print('\nOptionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):\n')
         else:
             print(f'\nRegister and verify the Amazon Linux 2023 RPM mirror profile with any sandbox wrapper ({wrappers}), for example:\n')
-        print(f'  cd {shlex.quote(str(register_dir))} && sandbox-container --container-mirror add {shlex.quote(str(mirror_path))}')
-        print(f'  sandbox-container --container-mirror verify {shlex.quote(mirror_name)}')
+        print(f'  cd {shlex.quote(str(register_dir))} && hull-core --hull-mirror add {shlex.quote(str(mirror_path))}')
+        print(f'  hull-core --hull-mirror verify {shlex.quote(mirror_name)}')
         if not mirror_default:
             print(f'\nNote: {tool} is image-only (default: false), so activate {mirror_name} with --mirror-default '
-                  f'or workspace .sandbox-mirrors.json ({{"profiles": [{json.dumps(mirror_name)}]}}).')
+                  f'or workspace .hull-mirrors.json ({{"profiles": [{json.dumps(mirror_name)}]}}).')
     print('\nRun registration commands as printed, not from ~: the wrappers refuse files inside the directory they run from.')
     if recipe_path is not None:
         print('Close running sessions that have a container engine before replacing an installed image toolchain.')

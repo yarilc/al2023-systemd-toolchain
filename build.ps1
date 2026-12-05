@@ -60,7 +60,7 @@ $Tool = 'al2023-systemd'
 $Version = '1.0.0'
 $DefaultMirrorName = 'al2023'
 $MaxProfileBytes = 65536
-$Wrappers = 'sandbox-container, claude-container, codex-container, opencode-container, pi-container or antigravity-container'
+$Wrappers = 'hull-core, hull-amber, hull-jade, hull-slate, hull-quartz or hull-cobalt'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 function Exit-Build([string]$Message) {
@@ -351,7 +351,7 @@ if ($mirrorBytes.Length -gt $MaxProfileBytes) {
 $mirrorFileName = $MirrorName + '-mirror-' + $mirrorRevision + '.json'
 $recipe = Join-Path $RecipeDir ($Tool + '-' + $Version + '.json')
 
-# The wrappers' --container-toolchain add and --container-mirror add refuse
+# The wrappers' --hull-toolchain add and --hull-mirror add refuse
 # files inside the directory they run from, or inside that directory's parent
 # when setup saved the worktree scope. The output directory is never inside the
 # kit, so the kit is accepted unless its parent contains it, as with a kit
@@ -428,7 +428,7 @@ if (-not $NoRegisterHint.IsPresent) {
         Write-Output ('Register the toolchain from PowerShell with any sandbox wrapper (' + $Wrappers + '), for example:')
         Write-Output ''
         Write-Output ("  Set-Location -LiteralPath '" + $quotedDir + "'")
-        Write-Output ("  sandbox-container --container-toolchain add '" + $recipe.Replace("'", "''") + "'")
+        Write-Output ("  hull-core --hull-toolchain add '" + $recipe.Replace("'", "''") + "'")
         Write-Output ''
         Write-Output 'Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):'
     } else {
@@ -437,12 +437,12 @@ if (-not $NoRegisterHint.IsPresent) {
     }
     Write-Output ''
     Write-Output ("  Set-Location -LiteralPath '" + $quotedDir + "'")
-    Write-Output ("  sandbox-container --container-mirror add '" + $mirrorProfile.Replace("'", "''") + "'")
-    Write-Output ("  sandbox-container --container-mirror verify '" + $MirrorName.Replace("'", "''") + "'")
+    Write-Output ("  hull-core --hull-mirror add '" + $mirrorProfile.Replace("'", "''") + "'")
+    Write-Output ("  hull-core --hull-mirror verify '" + $MirrorName.Replace("'", "''") + "'")
     if (-not $MirrorDefault.IsPresent) {
         Write-Output ''
         Write-Output ('Note: ' + $Tool + ' is image-only (default: false), so activate ' + $MirrorName +
-            ' with -MirrorDefault or workspace .sandbox-mirrors.json ({"profiles": ["' + $MirrorName + '"]}).')
+            ' with -MirrorDefault or workspace .hull-mirrors.json ({"profiles": ["' + $MirrorName + '"]}).')
     }
     Write-Output ''
     Write-Output 'Run registration commands as printed, not from your home directory: the wrappers refuse files inside the directory they run from.'

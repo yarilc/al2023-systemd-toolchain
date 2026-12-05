@@ -23,14 +23,14 @@ Provides a reproducible dual-architecture (`x86_64` and `aarch64`) Amazon Linux 
 
 #### Scenario: Build on Apple Silicon macOS Podman Machine
 - **WHEN** an operator runs `./build.sh` from a native macOS terminal (`Darwin`, `arm64`) with a running rootless Podman Machine and shared checkout/output paths
-- **THEN** `build.sh` validates inputs locally, inspects the selected machine (`--machine` or `SANDBOX_CONTAINER_MACOS_MACHINE`, default `podman-machine-default`), runs `build.sh --arch aarch64 --recipe-dir ... --no-mirror --no-register-hint` inside the machine via `podman machine ssh`, writes the `aarch64` mirror profile on macOS (unless `--no-mirror`), and prints native macOS terminal registration commands
+- **THEN** `build.sh` validates inputs locally, inspects the selected machine (`--machine` or `HULL_CORE_MACOS_MACHINE`, default `podman-machine-default`), runs `build.sh --arch aarch64 --recipe-dir ... --no-mirror --no-register-hint` inside the machine via `podman machine ssh`, writes the `aarch64` mirror profile on macOS (unless `--no-mirror`), and prints native macOS terminal registration commands
 
 #### Scenario: Build on Windows Podman Machine
 - **WHEN** an operator invokes `.\build.ps1` in PowerShell with the target rootless Podman Machine running on a local Windows drive and access to public ECR and the Amazon Linux 2023 RPM repository
 - **THEN** `build.ps1` runs `build.sh --arch <arch> --no-mirror --no-register-hint` inside that machine using the machine's CA bundle, builds `localhost/al2023-systemd:1.0.0` in the machine's rootless engine, and writes both the recipe and the architecture-matched mirror profile to the Windows output directory
 
 ### Requirement: Generate a recipe for the built image
-After build and ID inspection succeed, `build.sh` SHALL atomically write a schema 2 recipe (`al2023-systemd`, `default: false`, `registries: ["al2023"]`, notes under 300 chars citing `--container-mirror add <file>`) binding the `sha256:` ID to `localhost/al2023-systemd:1.0.0`, plus the architecture-matched mirror profile (unless `--no-mirror`) in a `0700` `trusted()` dir outside the kit. `--mirror-only`/`-MirrorOnly` SHALL install only the mirror profile without Podman.
+After build and ID inspection succeed, `build.sh` SHALL atomically write a schema 2 recipe (`al2023-systemd`, `default: false`, `registries: ["al2023"]`, notes under 300 chars citing `--hull-mirror add <file>`) binding the `sha256:` ID to `localhost/al2023-systemd:1.0.0`, plus the architecture-matched mirror profile (unless `--no-mirror`) in a `0700` `trusted()` dir outside the kit. `--mirror-only`/`-MirrorOnly` SHALL install only the mirror profile without Podman.
 
 #### Scenario: Build and generate the recipe
 - **WHEN** the image build and inspection succeed on Linux, standalone WSL2, macOS Podman Machine, or Windows Podman Machine
@@ -57,11 +57,11 @@ After build and ID inspection succeed, `build.sh` SHALL atomically write a schem
 - **THEN** the command exits nonzero, identifies the failed step, publishes no recipe or mirror profile for that attempt, and prints no registration command
 
 ### Requirement: Print a registration command that the wrappers accept
-Unless `--no-register-hint`/`-NoRegisterHint` is given, `build.sh` and `build.ps1` SHALL print the installed file paths and separate shell-quoted registration blocks from the kit directory (or `tests/` when the kit's parent contains the output directory): `--container-toolchain add` for `al2023-systemd` (unless `--mirror-only`/`-MirrorOnly`), and separately optional `--container-mirror add` and `verify` commands (unless `--no-mirror`). Neither script SHALL mutate sandbox libraries.
+Unless `--no-register-hint`/`-NoRegisterHint` is given, `build.sh` and `build.ps1` SHALL print the installed file paths and separate shell-quoted registration blocks from the kit directory (or `tests/` when the kit's parent contains the output directory): `--hull-toolchain add` for `al2023-systemd` (unless `--mirror-only`/`-MirrorOnly`), and separately optional `--hull-mirror add` and `verify` commands (unless `--no-mirror`). Neither script SHALL mutate sandbox libraries.
 
 #### Scenario: Printed command on Linux or WSL
 - **WHEN** `./build.sh` finishes with the kit at `~/kits/al2023-systemd-toolchain` and the default recipe directory
-- **THEN** it prints `cd <kit> && sandbox-container --container-toolchain add <recipe>` followed separately by `cd <kit> && sandbox-container --container-mirror add <mirror>` and `sandbox-container --container-mirror verify al2023`, with absolute quoted paths that pass wrapper location checks regardless of worktree scope
+- **THEN** it prints `cd <kit> && hull-core --hull-toolchain add <recipe>` followed separately by `cd <kit> && hull-core --hull-mirror add <mirror>` and `hull-core --hull-mirror verify al2023`, with absolute quoted paths that pass wrapper location checks regardless of worktree scope
 
 #### Scenario: Kit cloned directly in the home directory
 - **WHEN** the kit's parent directory contains the output directory, for example the kit at `~/al2023-systemd-toolchain` or `C:\Users\me\al2023-systemd-toolchain` with the default recipe directory
@@ -69,14 +69,14 @@ Unless `--no-register-hint`/`-NoRegisterHint` is given, `build.sh` and `build.ps
 
 #### Scenario: Printed command on Windows
 - **WHEN** `.\build.ps1` finishes
-- **THEN** it prints PowerShell commands using `Set-Location -LiteralPath '<registration directory>'` and single-quoted Windows paths (with apostrophes doubled and no machine path) for `al2023-systemd`, and separately for optional `--container-mirror add` and `verify`
+- **THEN** it prints PowerShell commands using `Set-Location -LiteralPath '<registration directory>'` and single-quoted Windows paths (with apostrophes doubled and no machine path) for `al2023-systemd`, and separately for optional `--hull-mirror add` and `verify`
 
 #### Scenario: Registration hint suppressed or install failed
 - **WHEN** `build.sh` runs with `--no-register-hint`, `build.ps1` runs with `-NoRegisterHint`, or either script fails
 - **THEN** it prints no registration command
 
 ### Requirement: Register and use the image offline
-The recipe SHALL copy the local image into the shared toolchain library and verify AL2023 and systemd offline. `README.md` SHALL cover native Linux (`x86_64` and `aarch64`), WSL2, Windows, and macOS Apple Silicon (Model B, `sandbox-ref-47+` / `sandbox-ref-48+`): prerequisites, `--arch`/`--machine`, SELinux CA staging, optional mirror registration, explicit mirror activation, split-CDN `dnf` `gpgcheck=1`, `/toolchains/toolchains.md`, and both smoke tests.
+The recipe SHALL copy the local image into the shared toolchain library and verify AL2023 and systemd offline. `README.md` SHALL cover native Linux (`x86_64` and `aarch64`), WSL2, Windows, and macOS Apple Silicon (Model B, `hull-ref-1+` / `hull-ref-1+`): prerequisites, `--arch`/`--machine`, SELinux CA staging, optional mirror registration, explicit mirror activation, split-CDN `dnf` `gpgcheck=1`, `/toolchains/toolchains.md`, and both smoke tests.
 
 #### Scenario: Register for a running session
 - **WHEN** an operator registers the recipe on the Linux/WSL2 host or Podman Machine hosting a session that already has a container engine
@@ -88,7 +88,7 @@ The recipe SHALL copy the local image into the shared toolchain library and veri
 
 #### Scenario: Follow the README on Apple Silicon macOS
 - **WHEN** an operator reads the macOS section of `README.md`
-- **THEN** it documents running `./build.sh` and the printed sandbox wrapper commands directly from a native macOS terminal (`sandbox-ref-47+` / `sandbox-ref-48+`) without manual `podman machine ssh`, `$HOME` shared paths, host CA trust behind proxies, and Podman Machine recreation
+- **THEN** it documents running `./build.sh` and the printed sandbox wrapper commands directly from a native macOS terminal (`hull-ref-1+` / `hull-ref-1+`) without manual `podman machine ssh`, `$HOME` shared paths, host CA trust behind proxies, and Podman Machine recreation
 
 #### Scenario: README registration commands pass the location check
 - **WHEN** an operator copies a registration example from the README on Linux, WSL, Windows, or macOS
@@ -96,7 +96,7 @@ The recipe SHALL copy the local image into the shared toolchain library and veri
 
 #### Scenario: Operator configures DNF through the AL2023 split-CDN mirror
 - **WHEN** an operator reads the mirror section of the README
-- **THEN** it explains that `al2023-systemd` is image-only (`default: false`) so `al2023` must be activated via `--mirror-default` or `.sandbox-mirrors.json`, and provides verified split-CDN `dnf` `gpgcheck=1` commands targeting `http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/<arch>/` (`x86_64` and `aarch64`) with `RPM-GPG-KEY-amazon-linux-2023`
+- **THEN** it explains that `al2023-systemd` is image-only (`default: false`) so `al2023` must be activated via `--mirror-default` or `.hull-mirrors.json`, and provides verified split-CDN `dnf` `gpgcheck=1` commands targeting `http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/<arch>/` (`x86_64` and `aarch64`) with `RPM-GPG-KEY-amazon-linux-2023`
 
 ### Requirement: Verify systemd in a nested container
 The project SHALL provide an offline smoke test (`tests/smoke-systemd.sh`) that checks systemd as PID 1, observes a boot state of `running` or `degraded`, runs a transient unit and verifies its output in the journal. The test SHALL use the rootless session engine, remove the container it creates, and emit platform-neutral diagnostics that apply across native Linux, standalone WSL2, and Windows Podman Machine sessions.
@@ -129,4 +129,4 @@ The project SHALL provide an LF-encoded mirror smoke test (`tests/smoke-dnf-mirr
 
 #### Scenario: Mirror DNF smoke test reports missing image or inactive mirror
 - **WHEN** the image is unavailable or the local mirror does not serve the AL2023 split-CDN `repomd.xml`
-- **THEN** `tests/smoke-dnf-mirror.sh` exits nonzero with a diagnostic pointing to `README.md` (mentioning `--mirror-default` and `.sandbox-mirrors.json`) and leaves no container behind
+- **THEN** `tests/smoke-dnf-mirror.sh` exits nonzero with a diagnostic pointing to `README.md` (mentioning `--mirror-default` and `.hull-mirrors.json`) and leaves no container behind
