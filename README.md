@@ -28,8 +28,8 @@ configures `/sbin/init` as the default command.
 An operator builds the image on the host and registers the generated recipe in
 the shared sandbox toolchain library, and optionally registers the companion
 mirror profile in the shared sandbox dependency mirror library. Every sandbox
-wrapper (`sandbox-container`, `claude-container`, `codex-container`,
-`opencode-container`, `pi-container`, or `antigravity-container`) shares both
+wrapper (`hull-core`, `hull-amber`, `hull-jade`,
+`hull-slate`, `hull-quartz`, or `hull-cobalt`) shares both
 libraries. Neither `build.sh` nor `build.ps1` mutates those libraries: run the
 commands printed by the script as shown.
 
@@ -61,15 +61,15 @@ Prerequisites:
   rather than under `/mnt/c` (`drvfs`) for Unix permissions, performance, and
   LF line endings;
 - private `0700` directory ancestors for the output directory (not writable by
-  group or others, as required by `--container-mirror add` `trusted()` checks;
+  group or others, as required by `--hull-mirror add` `trusted()` checks;
   if an ancestor such as `~/.config` or an earlier `~/.config/al2023-systemd-toolchain`
   is `0775`, fix it with `chmod 700 ~/.config` or `chmod 700 ~/.config/al2023-systemd-toolchain`);
-- a configured sandbox wrapper (`--container-setup`) with an engine image that
+- a configured sandbox wrapper (`--hull-setup`) with an engine image that
   supports nested systemd cgroup delegation;
 - Python 3, which `build.sh` and the sandbox wrappers need on the host;
 - network access to public ECR and `cdn.amazonlinux.com` during the build and
   optional mirror verification (behind a TLS-intercepting proxy, trust the host
-  CA bundle in `--container-setup` and pass `--ca-bundle` if needed).
+  CA bundle in `--hull-setup` and pass `--ca-bundle` if needed).
 
 On a network that re-signs TLS, `build.sh` trusts the host system CA bundle by
 default, or the bundle you pass with `--ca-bundle`. For every Linux build,
@@ -92,7 +92,7 @@ not a local `unix://` socket. It creates
 writes both `al2023-systemd-1.0.0.json` and
 `al2023-mirror-2023.12.20261120-<arch>.json`. Useful options:
 - `--arch x86_64|aarch64`: override architecture auto-detection (`amd64`/`x64` and `arm64` are normalized; full builds require matching host architecture);
-- `--machine NAME`: select the Podman Machine on macOS (default: `$SANDBOX_CONTAINER_MACOS_MACHINE` or `podman-machine-default`; macOS only);
+- `--machine NAME`: select the Podman Machine on macOS (default: `$HULL_CORE_MACOS_MACHINE` or `podman-machine-default`; macOS only);
 - `--recipe-dir DIR`: write into a private directory outside the kit;
 - `--ca-bundle FILE`: custom CA bundle for the build;
 - `--mirror-name NAME`: install the mirror profile under a custom name (default `al2023`);
@@ -102,20 +102,20 @@ writes both `al2023-systemd-1.0.0.json` and
 - `--no-register-hint`: omit installed paths and registration commands.
 
 Run the exact commands printed by `./build.sh` with any sandbox wrapper in place
-of `sandbox-container`. For a kit cloned in `~/kits/al2023-systemd-toolchain`
+of `hull-core`. For a kit cloned in `~/kits/al2023-systemd-toolchain`
 it prints two separate registration blocks:
 
 ```bash
 # 1. Register the Amazon Linux 2023 systemd image toolchain:
-cd /home/me/kits/al2023-systemd-toolchain && sandbox-container --container-toolchain add /home/me/.config/al2023-systemd-toolchain/al2023-systemd-1.0.0.json
+cd /home/me/kits/al2023-systemd-toolchain && hull-core --hull-toolchain add /home/me/.config/al2023-systemd-toolchain/al2023-systemd-1.0.0.json
 
 # 2. Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):
-cd /home/me/kits/al2023-systemd-toolchain && sandbox-container --container-mirror add /home/me/.config/al2023-systemd-toolchain/al2023-mirror-2023.12.20261120-x86_64.json
-sandbox-container --container-mirror verify al2023
+cd /home/me/kits/al2023-systemd-toolchain && hull-core --hull-mirror add /home/me/.config/al2023-systemd-toolchain/al2023-mirror-2023.12.20261120-x86_64.json
+hull-core --hull-mirror verify al2023
 ```
 
-Do not run these commands from `~`: both `--container-toolchain add` and
-`--container-mirror add` refuse files inside the directory they run from (or
+Do not run these commands from `~`: both `--hull-toolchain add` and
+`--hull-mirror add` refuse files inside the directory they run from (or
 inside that directory's parent, when setup saved the worktree scope), and the
 output directory sits inside your home directory. The printed commands enter
 the kit directory instead, or the kit's `tests` directory when the kit sits
@@ -129,13 +129,13 @@ before the library held any images, open a new session.
 Managing the toolchain and optional mirror profile:
 
 ```bash
-sandbox-container --container-toolchain list
-sandbox-container --container-toolchain verify al2023-systemd
-sandbox-container --container-toolchain remove al2023-systemd
+hull-core --hull-toolchain list
+hull-core --hull-toolchain verify al2023-systemd
+hull-core --hull-toolchain remove al2023-systemd
 
-sandbox-container --container-mirror list
-sandbox-container --container-mirror verify al2023
-sandbox-container --container-mirror remove al2023
+hull-core --hull-mirror list
+hull-core --hull-mirror verify al2023
+hull-core --hull-mirror remove al2023
 ```
 
 Close running sessions that have a container engine before replacing or
@@ -152,7 +152,7 @@ follow [Linux and WSL](#linux-and-wsl).
 
 Prerequisites:
 - a running rootless Podman Machine with the WSL provider and a configured
-  sandbox wrapper (`--container-setup`);
+  sandbox wrapper (`--hull-setup`);
 - Windows PowerShell 5.1 or PowerShell 7 allowing local scripts (for example
   `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`);
 - this checkout and the recipe directory on a local Windows drive letter;
@@ -187,18 +187,18 @@ bundle, and then atomically writes `al2023-mirror-2023.12.20261120-<arch>.json`
 Windows without invoking Podman Machine), and `-NoRegisterHint`.
 
 Run the exact commands printed by `.\build.ps1` with any sandbox wrapper (for
-example `sandbox-container` or `codex-container`). For a kit cloned in
+example `hull-core` or `hull-jade`). For a kit cloned in
 `C:\Kits\al2023-systemd-toolchain` it prints two separate registration blocks:
 
 ```powershell
 # 1. Register the Amazon Linux 2023 systemd image toolchain:
 Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain'
-sandbox-container --container-toolchain add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-systemd-1.0.0.json'
+hull-core --hull-toolchain add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-systemd-1.0.0.json'
 
 # 2. Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):
 Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain'
-sandbox-container --container-mirror add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-mirror-2023.12.20261120-x86_64.json'
-sandbox-container --container-mirror verify 'al2023'
+hull-core --hull-mirror add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-mirror-2023.12.20261120-x86_64.json'
+hull-core --hull-mirror verify 'al2023'
 ```
 
 Do not run them from your home folder, which contains `%LOCALAPPDATA%`: the
@@ -207,23 +207,23 @@ enter the kit folder instead, or the kit's `tests` folder when the kit sits
 directly in your home folder.
 
 Listing, verifying, upgrading, and removing work the same way from PowerShell
-(`--container-toolchain list`, `verify al2023-systemd`, `remove al2023-systemd`,
-and `--container-mirror list`, `verify al2023`, `remove al2023`). If you
+(`--hull-toolchain list`, `verify al2023-systemd`, `remove al2023-systemd`,
+and `--hull-mirror list`, `verify al2023`, `remove al2023`). If you
 recreate the Podman Machine, its images and toolchain/mirror libraries are
-removed: rerun `--container-setup`, then `.\build.ps1` and register both files
+removed: rerun `--hull-setup`, then `.\build.ps1` and register both files
 again.
 
 ### macOS (Apple Silicon Podman Machine)
 
 Use this workflow from a native macOS terminal (`zsh` or `bash`) on Apple
 Silicon (`arm64` / `aarch64`) when running Podman Desktop's Linux Podman
-Machine with a `sandbox-ref-47+` managed sandbox command (`sandbox-ref-48+`
+Machine with a `hull-ref-1+` managed sandbox command (`hull-ref-1+`
 required for SELinux-enforcing Podman Machine Linux guests).
 
 Prerequisites:
 - a running rootless Podman Machine (`podman machine list`) and a configured
-  macOS sandbox wrapper (`--container-install` / `--container-setup`,
-  `sandbox-ref-48+` recommended) with an engine image that supports nested
+  macOS sandbox wrapper (`--hull-install` / `--hull-setup`,
+  `hull-ref-1+` recommended) with an engine image that supports nested
   systemd cgroup delegation;
 - Python 3 on macOS (also required by the sandbox wrapper);
 - keep this checkout and `--recipe-dir` under a host path shared with the
@@ -234,7 +234,7 @@ Prerequisites:
 - network access to public ECR and `cdn.amazonlinux.com` from the Podman
   Machine during the build and optional mirror verification (behind a
   TLS-intercepting proxy, import your CA into the Podman Machine and enable
-  host CA trust in `--container-setup`, or pass `--ca-bundle` on a shared path).
+  host CA trust in `--hull-setup`, or pass `--ca-bundle` on a shared path).
 
 From a native macOS terminal:
 
@@ -246,31 +246,31 @@ cd ~/kits/al2023-systemd-toolchain
 
 `build.sh` automatically detects `Darwin` (`arm64` -> `aarch64`), checks that
 the selected rootless Podman Machine (`--machine`, defaulting to
-`$SANDBOX_CONTAINER_MACOS_MACHINE` or `podman-machine-default`) is running,
+`$HULL_CORE_MACOS_MACHINE` or `podman-machine-default`) is running,
 delegates the native `aarch64` build inside the machine automatically (with
 SELinux-safe CA staging), writes `al2023-systemd-1.0.0.json` and
 `al2023-mirror-2023.12.20261120-aarch64.json` under
 `~/.config/al2023-systemd-toolchain` (mode `0700`), and prints the exact
 commands to run directly from your macOS terminal — no manual
-`podman machine ssh` is required. Run the printed `--container-toolchain add`
-command (and optionally `--container-mirror add` and `verify`) with any
-configured sandbox wrapper (`sandbox-container`, `claude-container`,
-`codex-container`, etc.), never from `~`.
+`podman machine ssh` is required. Run the printed `--hull-toolchain add`
+command (and optionally `--hull-mirror add` and `verify`) with any
+configured sandbox wrapper (`hull-core`, `hull-amber`,
+`hull-jade`, etc.), never from `~`.
 
 If you recreate the Podman Machine, its images and toolchain/mirror libraries
-are removed: rerun `--container-install` / `--container-setup`, then rerun
+are removed: rerun `--hull-install` / `--hull-setup`, then rerun
 `./build.sh` and register `al2023-systemd` and (optionally) `al2023` again.
 
 ## Verify systemd in the session (offline)
 
-Start a sandbox session from this checkout (for example `sandbox-container`,
-`claude-container`, or `codex-container`), check the image reference under
+Start a sandbox session from this checkout (for example `hull-core`,
+`hull-amber`, or `hull-jade`), check the image reference under
 `al2023-systemd` in `/toolchains/toolchains.md`, and run the offline smoke
 test:
 
 ```bash
 # On the host (Linux, WSL2, or PowerShell), from this checkout:
-sandbox-container
+hull-core
 
 # Inside the sandbox session:
 grep -A8 '^## al2023-systemd' /toolchains/toolchains.md
@@ -279,7 +279,7 @@ bash tests/smoke-systemd.sh "$image"
 ```
 
 You can also run the smoke test non-interactively with
-`sandbox-container -c 'bash tests/smoke-systemd.sh localhost/al2023-systemd:1.0.0'`.
+`hull-core -c 'bash tests/smoke-systemd.sh localhost/al2023-systemd:1.0.0'`.
 
 The offline smoke test starts the image with `--network=none` and its default
 command, verifies that systemd is PID 1, waits for `running` or `degraded`,
@@ -325,8 +325,8 @@ the profile at session startup. Activate `al2023` using either:
 
 1. Default profile installation: run `./build.sh --mirror-only --mirror-default`
    (or `.\build.ps1 -MirrorOnly -MirrorDefault`) and register the resulting
-   profile with `--container-mirror add`, OR
-2. Per-workspace selection: create `.sandbox-mirrors.json` in your workspace
+   profile with `--hull-mirror add`, OR
+2. Per-workspace selection: create `.hull-mirrors.json` in your workspace
    root before launching the session:
    ```json
    {"profiles": ["al2023"]}
@@ -366,7 +366,7 @@ name):
 ```bash
 bash tests/smoke-dnf-mirror.sh
 # Or non-interactively from the host:
-sandbox-container -c 'bash tests/smoke-dnf-mirror.sh'
+hull-core -c 'bash tests/smoke-dnf-mirror.sh'
 ```
 
 `tests/smoke-dnf-mirror.sh` derives the split-CDN path from the
@@ -381,10 +381,10 @@ on exit.
 Run the installer and schema test suites on the host (no network or live Podman
 build required):
 
-- Linux, WSL2, or macOS (use a private `0700` temporary directory for `trusted()` tests; set `SANDBOX_CONTAINER_DIR` to also cross-validate against `sandbox-container`):
+- Linux, WSL2, or macOS (use a private `0700` temporary directory for `trusted()` tests; set `HULL_REFERENCE_DIR` to also cross-validate against `hull-core`):
   ```bash
   AL2023_TOOLCHAIN_TEST_TMPDIR="$HOME/.cache" \
-      SANDBOX_CONTAINER_DIR=../sandbox-container \
+      HULL_REFERENCE_DIR=../hull-core \
       python3 -m unittest discover -s tests -v
   ```
 - Windows PowerShell 5.1 or PowerShell 7:

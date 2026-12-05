@@ -86,7 +86,7 @@ rootless=$(timeout 15 podman info --format '{{.Host.Security.Rootless}}') \
 [[ "$rootless" == true ]] || fail 'Run this test in a sandbox session with a rootless Podman engine.'
 
 if ! timeout 15 podman image exists "$image"; then
-    fail "Image $image is unavailable in this session. Build and register al2023-systemd-1.0.0.json with --container-toolchain add on the host (see README.md)."
+    fail "Image $image is unavailable in this session. Build and register al2023-systemd-1.0.0.json with --hull-toolchain add on the host (see README.md)."
 fi
 
 if ! probe_err=$(python3 -I - "$repomd_url" <<'PY' 2>&1
@@ -114,7 +114,7 @@ if resp.status != 200 or b'repomd' not in body:
     sys.exit(f'{url} returned HTTP {resp.status} without repomd metadata')
 PY
 ); then
-    fail "Local Amazon Linux 2023 mirror is not serving ${repomd_url} (${probe_err}). Run in a mirror or provider session and activate ${profile} with --mirror-default or workspace .sandbox-mirrors.json (see README.md)."
+    fail "Local Amazon Linux 2023 mirror is not serving ${repomd_url} (${probe_err}). Run in a mirror or provider session and activate ${profile} with --mirror-default or workspace .hull-mirrors.json (see README.md)."
 fi
 
 token=$(python3 -I -c 'import uuid; print(uuid.uuid4())')

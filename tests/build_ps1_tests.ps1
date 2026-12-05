@@ -18,8 +18,8 @@ $expectedBlobUrl = 'https://cdn.amazonlinux.com/al2023/blobstore/'
 $onWindows = ([IO.Path]::DirectorySeparatorChar -eq '\')
 $tempRoot = if ($env:AL2023_TOOLCHAIN_TEST_TMPDIR) {
     $env:AL2023_TOOLCHAIN_TEST_TMPDIR
-} elseif ($env:SANDBOX_TEST_TMPDIR) {
-    $env:SANDBOX_TEST_TMPDIR
+} elseif ($env:HULL_TEST_TMPDIR) {
+    $env:HULL_TEST_TMPDIR
 } else {
     [IO.Path]::GetTempPath()
 }
@@ -119,10 +119,10 @@ Invoke-TestCase 'MirrorOnly default install writes exact AL2023 mirror file with
     Confirm-ByteEqual ([IO.File]::ReadAllBytes($mirrorOut)) $expectedMirror 'mirror bytes differ'
     $files = @(Get-ChildItem -LiteralPath $outDir -Force | ForEach-Object { $_.Name })
     Confirm-Condition ($files.Count -eq 1) ('unexpected file count: ' + ($files -join ', '))
-    Confirm-Condition (-not $r.Stdout.Contains('--container-toolchain add')) 'unexpected toolchain hint under -MirrorOnly'
-    Confirm-Condition ($r.Stdout.Contains("--container-mirror add '" + $mirrorOut.Replace("'", "''") + "'")) 'missing mirror add hint'
-    Confirm-Condition ($r.Stdout.Contains("sandbox-container --container-mirror verify 'al2023'")) 'missing mirror verify'
-    Confirm-Condition ($r.Stdout.Contains('.sandbox-mirrors.json')) 'missing non-default activation note'
+    Confirm-Condition (-not $r.Stdout.Contains('--hull-toolchain add')) 'unexpected toolchain hint under -MirrorOnly'
+    Confirm-Condition ($r.Stdout.Contains("--hull-mirror add '" + $mirrorOut.Replace("'", "''") + "'")) 'missing mirror add hint'
+    Confirm-Condition ($r.Stdout.Contains("hull-core --hull-mirror verify 'al2023'")) 'missing mirror verify'
+    Confirm-Condition ($r.Stdout.Contains('.hull-mirrors.json')) 'missing non-default activation note'
 }
 
 Invoke-TestCase 'aarch64 and arm64 MirrorOnly install exact aarch64 mirror profile' {
@@ -225,13 +225,13 @@ Invoke-TestCase 'Custom -MirrorName, -MirrorDefault, and -NoRegisterHint preserv
     Confirm-Condition ($upstreams[0].layout -eq 'al2023-cdn') 'layout al2023-cdn not preserved'
     $artifacts = @($upstreams[0].artifact_bases)
     Confirm-Condition ($artifacts.Count -eq 1 -and $artifacts[0].base_url -eq $expectedBlobUrl) 'blobstore artifact_bases mismatch'
-    Confirm-Condition (-not $r.Stdout.Contains('--container-mirror add')) 'mirror hint not suppressed'
+    Confirm-Condition (-not $r.Stdout.Contains('--hull-mirror add')) 'mirror hint not suppressed'
 
     $rHint = Invoke-BuildScript $buildScript ('-MirrorOnly -RecipeDir ' + (ConvertTo-PsLiteral $outDir) +
         " -MirrorName 'corporate-al2023' -MirrorDefault")
     Confirm-Condition ($rHint.Code -eq 0) ('exit ' + $rHint.Code + ': ' + $rHint.Stderr)
-    Confirm-Condition ($rHint.Stdout.Contains("sandbox-container --container-mirror verify 'corporate-al2023'")) 'missing custom verify hint'
-    Confirm-Condition (-not $rHint.Stdout.Contains('.sandbox-mirrors.json')) 'unexpected non-default note when -MirrorDefault set'
+    Confirm-Condition ($rHint.Stdout.Contains("hull-core --hull-mirror verify 'corporate-al2023'")) 'missing custom verify hint'
+    Confirm-Condition (-not $rHint.Stdout.Contains('.hull-mirrors.json')) 'unexpected non-default note when -MirrorDefault set'
 }
 
 Invoke-TestCase 'Invalid -MirrorName is rejected before invoking Podman or writing' {

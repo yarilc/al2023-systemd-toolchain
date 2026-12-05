@@ -43,7 +43,7 @@ def path_is_trusted(path):
 def trusted_temp_root():
     """Find a writable directory with trusted ancestors, or return None."""
     candidates = []
-    for var in ('AL2023_TOOLCHAIN_TEST_TMPDIR', 'SANDBOX_TEST_TMPDIR'):
+    for var in ('AL2023_TOOLCHAIN_TEST_TMPDIR', 'HULL_TEST_TMPDIR'):
         value = os.environ.get(var, '').strip()
         if value:
             candidates.append(Path(value))
@@ -60,10 +60,10 @@ def trusted_temp_root():
 
 
 def find_sandbox_container():
-    """Locate sibling sandbox-container checkout for real cross-validation, if present."""
-    override = os.environ.get('SANDBOX_CONTAINER_DIR', '').strip()
+    """Locate sibling hull-core checkout for real cross-validation, if present."""
+    override = os.environ.get('HULL_REFERENCE_DIR', '').strip()
     candidates = [Path(override)] if override else []
-    candidates.append(ROOT.parent / 'sandbox-container')
+    candidates.append(ROOT.parent / 'hull-core')
     for candidate in candidates:
         if (candidate / 'setup/toolchains.py').is_file() and (candidate / 'setup/mirrors.py').is_file():
             return candidate
@@ -255,7 +255,7 @@ class BuildShTests(unittest.TestCase):
         self.assertEqual(recipe['images'], [{'local': SAMPLE_IMAGE_ID, 'name': 'localhost/al2023-systemd:1.0.0'}])
         self.assertEqual(recipe['registries'], ['al2023'])
         self.assertTrue(all(0 < len(note) <= 300 for note in recipe['notes']))
-        self.assertTrue(any('--container-mirror add <file>' in note for note in recipe['notes']))
+        self.assertTrue(any('--hull-mirror add <file>' in note for note in recipe['notes']))
 
         calls = log_file.read_text(encoding='utf-8')
         self.assertNotIn(f'--secret id=build-ca,src={ca_file}', calls)
@@ -269,12 +269,12 @@ class BuildShTests(unittest.TestCase):
         self.assertEqual(secret_info['dir_mode'], 0o700)
         self.assertFalse(Path(secret_info['dir']).exists(), 'CA stage dir was not cleaned up')
 
-        tc_idx = result.stdout.find('--container-toolchain add ' + str(recipe_out))
-        mirror_idx = result.stdout.find('--container-mirror add ' + str(mirror_out))
+        tc_idx = result.stdout.find('--hull-toolchain add ' + str(recipe_out))
+        mirror_idx = result.stdout.find('--hull-mirror add ' + str(mirror_out))
         self.assertGreater(tc_idx, -1)
         self.assertGreater(mirror_idx, tc_idx)
-        self.assertIn('sandbox-container --container-mirror verify al2023', result.stdout)
-        self.assertIn('.sandbox-mirrors.json', result.stdout)
+        self.assertIn('hull-core --hull-mirror verify al2023', result.stdout)
+        self.assertIn('.hull-mirrors.json', result.stdout)
 
     def test_selinux_enforcing_labels_build_ca_stage_and_cleans_up_on_failure(self):
         work = self.require_trusted_work()
@@ -410,7 +410,7 @@ class BuildShTests(unittest.TestCase):
 
         env = self.base_env(home, fake_bin)
         env['CONTAINER_HOST'] = 'tcp://127.0.0.1:9999'
-        env['SANDBOX_CONTAINER_MACOS_MACHINE'] = 'dev-vm'
+        env['HULL_CORE_MACOS_MACHINE'] = 'dev-vm'
         res = self.run_build('--recipe-dir', str(out_dir), env=env)
         self.assertEqual(res.returncode, 0, res.stderr)
 
@@ -423,8 +423,8 @@ class BuildShTests(unittest.TestCase):
             (out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json').read_bytes(),
             MIRROR_ARM64_PROFILE.read_bytes(),
         )
-        self.assertIn('--container-toolchain add ' + str(out_dir / 'al2023-systemd-1.0.0.json'), res.stdout)
-        self.assertIn('--container-mirror add ' + str(out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json'), res.stdout)
+        self.assertIn('--hull-toolchain add ' + str(out_dir / 'al2023-systemd-1.0.0.json'), res.stdout)
+        self.assertIn('--hull-mirror add ' + str(out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json'), res.stdout)
 
         # Stopped machine fails cleanly before ssh or writing mirror
         fake_podman.write_text(
@@ -467,9 +467,9 @@ class BuildShTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(out_dir.stat().st_mode), 0o700)
         self.assertEqual(mirror_out.read_bytes(), MIRROR_PROFILE.read_bytes())
         self.assertEqual([p.name for p in out_dir.iterdir()], [mirror_out.name])
-        self.assertNotIn('--container-toolchain add', result.stdout)
-        self.assertIn('--container-mirror add ' + str(mirror_out), result.stdout)
-        self.assertIn('sandbox-container --container-mirror verify al2023', result.stdout)
+        self.assertNotIn('--hull-toolchain add', result.stdout)
+        self.assertIn('--hull-mirror add ' + str(mirror_out), result.stdout)
+        self.assertIn('hull-core --hull-mirror verify al2023', result.stdout)
 
     def test_no_mirror_bridge_writes_only_recipe_and_tolerates_drvfs_style_parent(self):
         work = self.require_trusted_work()
@@ -488,8 +488,8 @@ class BuildShTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([p.name for p in out_dir.iterdir()], ['al2023-systemd-1.0.0.json'])
-        self.assertNotIn('--container-toolchain add', result.stdout)
-        self.assertNotIn('--container-mirror add', result.stdout)
+        self.assertNotIn('--hull-toolchain add', result.stdout)
+        self.assertNotIn('--hull-mirror add', result.stdout)
 
         # --no-mirror still refuses a symlink target directory.
         link_dir = work / 'link-out'
@@ -562,7 +562,7 @@ class BuildShTests(unittest.TestCase):
                 'artifact_bases': [{'base_url': AL2023_BLOBSTORE_URL}],
             }],
         })
-        self.assertNotIn('--container-mirror add', result.stdout)
+        self.assertNotIn('--hull-mirror add', result.stdout)
 
         with_hint = self.run_build(
             '--mirror-only',
@@ -572,8 +572,8 @@ class BuildShTests(unittest.TestCase):
             env=self.base_env(work),
         )
         self.assertEqual(with_hint.returncode, 0, with_hint.stderr)
-        self.assertIn('sandbox-container --container-mirror verify corporate-al2023', with_hint.stdout)
-        self.assertNotIn('.sandbox-mirrors.json', with_hint.stdout)
+        self.assertIn('hull-core --hull-mirror verify corporate-al2023', with_hint.stdout)
+        self.assertNotIn('.hull-mirrors.json', with_hint.stdout)
 
     def test_rejects_conflicting_and_invalid_flags_before_building(self):
         work = self.require_trusted_work()
@@ -658,7 +658,7 @@ class BuildShTests(unittest.TestCase):
                                env=self.base_env(work, fake_bin))
         self.assertNotEqual(res_b.returncode, 0)
         self.assertFalse(out_build.exists())
-        self.assertNotIn('--container-toolchain add', res_b.stdout)
+        self.assertNotIn('--hull-toolchain add', res_b.stdout)
 
         out_insp = work / 'fail-inspect'
         fake_bin2, _, ca_file2 = make_fake_podman(work, inspect_id='short-id')
@@ -667,7 +667,7 @@ class BuildShTests(unittest.TestCase):
         self.assertNotEqual(res_i.returncode, 0)
         self.assertIn('image ID', res_i.stderr)
         self.assertFalse(out_insp.exists())
-        self.assertNotIn('--container-toolchain add', res_i.stdout)
+        self.assertNotIn('--hull-toolchain add', res_i.stdout)
 
     def test_refuses_recipe_dir_inside_kit(self):
         for target in (ROOT, ROOT / 'nested-recipes'):
@@ -719,15 +719,15 @@ class BuildShTests(unittest.TestCase):
                                 script=kit_copy / 'build.sh', env=self.base_env(home, fake_bin))
         self.assertEqual(result.returncode, 0, result.stderr)
         expected_cd = f'cd {kit_copy / "tests"} && '
-        self.assertIn(expected_cd + 'sandbox-container --container-toolchain add', result.stdout)
-        self.assertIn(expected_cd + 'sandbox-container --container-mirror add', result.stdout)
+        self.assertIn(expected_cd + 'hull-core --hull-toolchain add', result.stdout)
+        self.assertIn(expected_cd + 'hull-core --hull-mirror add', result.stdout)
 
 
 class SandboxCrossValidationTests(unittest.TestCase):
     def test_installed_files_pass_sandbox_container_validation_and_split_cdn_routing(self):
         sandbox_root = find_sandbox_container()
         if sandbox_root is None:
-            self.skipTest('Sibling sandbox-container checkout not found; set SANDBOX_CONTAINER_DIR to cross-validate')
+            self.skipTest('Sibling hull-core checkout not found; set HULL_REFERENCE_DIR to cross-validate')
         trusted_root = trusted_temp_root()
         if trusted_root is None:
             self.skipTest('No private trusted temp root found; set AL2023_TOOLCHAIN_TEST_TMPDIR to a 0700 directory')
@@ -796,7 +796,7 @@ class SandboxCrossValidationTests(unittest.TestCase):
             ws_default.mkdir(mode=0o700)
             ws_selected = work / 'ws-selected'
             ws_selected.mkdir(mode=0o700)
-            (ws_selected / '.sandbox-mirrors.json').write_text('{"profiles": ["al2023"]}\n', encoding='utf-8')
+            (ws_selected / '.hull-mirrors.json').write_text('{"profiles": ["al2023"]}\n', encoding='utf-8')
 
             checker = """
 import os, sys
@@ -998,7 +998,7 @@ class SmokeScriptTests(unittest.TestCase):
         res = self.run_smoke(fake_bin=fake_bin)
         self.assertNotEqual(res.returncode, 0)
         self.assertIn('README.md', res.stderr)
-        self.assertIn('--container-toolchain add', res.stderr)
+        self.assertIn('--hull-toolchain add', res.stderr)
         self.assertNotIn('create ', log_file.read_text(encoding='utf-8'))
 
     def test_smoke_dnf_mirror_reports_inactive_mirror_without_creating_container(self):
@@ -1011,7 +1011,7 @@ class SmokeScriptTests(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn('README.md', res.stderr)
         self.assertIn('--mirror-default', res.stderr)
-        self.assertIn('.sandbox-mirrors.json', res.stderr)
+        self.assertIn('.hull-mirrors.json', res.stderr)
         self.assertNotIn('create ', log_file.read_text(encoding='utf-8'))
 
     def test_smoke_dnf_mirror_fails_when_network_none_reaches_mirror_and_still_cleans_up(self):
@@ -1058,8 +1058,8 @@ class ReadmeTests(unittest.TestCase):
             'mirrors/al2023.aarch64.json',
             f'al2023-mirror-{AL2023_RELEASE}-x86_64.json',
             f'al2023-mirror-{AL2023_RELEASE}-aarch64.json',
-            'sandbox-ref-47+',
-            'sandbox-ref-48+',
+            'hull-ref-1+',
+            'hull-ref-1+',
             'container_file_t:s0',
             'podman machine ssh',
             './build.sh',
@@ -1082,13 +1082,13 @@ class ReadmeTests(unittest.TestCase):
             '-NoRegisterHint',
             '0700',
             'chmod 700',
-            '--container-toolchain add',
-            '--container-toolchain verify al2023-systemd',
-            '--container-toolchain remove al2023-systemd',
-            '--container-mirror add',
-            '--container-mirror verify al2023',
-            '--container-mirror remove al2023',
-            '.sandbox-mirrors.json',
+            '--hull-toolchain add',
+            '--hull-toolchain verify al2023-systemd',
+            '--hull-toolchain remove al2023-systemd',
+            '--hull-mirror add',
+            '--hull-mirror verify al2023',
+            '--hull-mirror remove al2023',
+            '.hull-mirrors.json',
             'layout: "al2023-cdn"',
             AL2023_BLOBSTORE_URL,
             expected_repo,
