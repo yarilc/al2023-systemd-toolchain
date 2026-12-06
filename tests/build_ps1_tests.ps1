@@ -255,5 +255,204 @@ Invoke-TestCase 'Missing podman.exe fails cleanly before writing anything on ful
     Confirm-Condition (-not (Test-Path -LiteralPath $outDir)) 'wrote dir when podman.exe missing'
 }
 
+# Machine lease cases (README.md, Windows): a fake podman.exe answers machine list,
+# inspect, start, stop and ssh from state files, and its ssh writes the recipe the
+# machine's build.sh would write. A script can stand in for podman.exe only outside
+# Windows, so these cases run with PowerShell 7 on Linux or macOS.
+$fakePodmanExe = @'
+#!/bin/sh
+state="$FAKE_STATE_DIR"
+printf '%s\n' "$*" >> "$state/calls"
+if [ -n "${CONTAINER_HOST:-}${CONTAINER_CONNECTION:-}${DOCKER_HOST:-}" ]; then
+    printf 'connection variables reached podman.exe\n' >> "$state/calls"
+fi
+case "$1 $2" in
+    'machine list')
+        sep=''
+        printf '['
+        for f in "$state"/machines/*; do
+            [ -e "$f" ] || continue
+            name=$(basename "$f"); value=$(cat "$f"); running=false; starting=false
+            [ "$value" = running ] && running=true
+            [ "$value" = starting ] && starting=true
+            printf '%s{"Name":"%s","Running":%s,"Starting":%s}' "$sep" "$name" "$running" "$starting"
+            sep=','
+        done
+        printf ']\n' ;;
+    'machine inspect')
+        [ -e "$state/machines/$3" ] || { echo 'Error: VM does not exist' >&2; exit 125; }
+        rootful=false
+        [ -e "$state/rootful-$3" ] && rootful=true
+        printf '[{"Name":"%s","Rootful":%s}]\n' "$3" "$rootful" ;;
+    'machine start')
+        echo running > "$state/machines/$3" ;;
+    'machine stop')
+        if [ -e "$state/stop-fail" ]; then echo 'Error: boom' >&2; exit 125; fi
+        echo stopped > "$state/machines/$3" ;;
+    'machine ssh')
+        [ "$(cat "$state/machines/$3")" = running ] || { echo "machine $3 is not running" >&2; exit 125; }
+        if [ -n "${FAKE_SSH_STATUS:-}" ]; then exit "$FAKE_SSH_STATUS"; fi
+        dir=$(printf '%s\n' "$4" | sed -n "s/.*--recipe-dir '\([^']*\)'.*/\1/p")
+        mkdir -p "$dir"
+        id=$(printf 'ab%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32)
+        printf '{"schema":2,"name":"al2023-systemd","version":"1.0.0","default":false,"images":[{"local":"sha256:%s","name":"localhost/al2023-systemd:1.0.0"}],"registries":["al2023"],"check":["true"],"notes":["n"]}\n' "$id" > "$dir/al2023-systemd-1.0.0.json" ;;
+    *)
+        exit 1 ;;
+esac
+'@
+
+function New-MachineCase([string]$Work, [hashtable]$Machines) {
+    $bin = Join-Path $Work 'bin'
+    $state = Join-Path $Work 'state'
+    [void][IO.Directory]::CreateDirectory($bin)
+    [void][IO.Directory]::CreateDirectory((Join-Path $state 'machines'))
+    $fake = Join-Path $bin 'podman.exe'
+    [IO.File]::WriteAllText($fake, $fakePodmanExe.Replace("`r`n", "`n"))
+    & chmod 0755 $fake
+    foreach ($name in $Machines.Keys) {
+        [IO.File]::WriteAllText((Join-Path (Join-Path $state 'machines') $name), $Machines[$name] + "`n")
+    }
+    [IO.File]::WriteAllText((Join-Path $state 'calls'), '')
+    $localAppData = Join-Path $Work 'localappdata'
+    [void][IO.Directory]::CreateDirectory($localAppData)
+    return [pscustomobject]@{
+        State = $state
+        Recipes = (Join-Path $Work 'recipes')
+        Sessions = [IO.Path]::Combine($localAppData, 'hull', 'machines', 'hull', 'sessions')
+        Env = @{
+            PATH = ($bin + [IO.Path]::PathSeparator + $env:PATH)
+            FAKE_STATE_DIR = $state
+            LOCALAPPDATA = $localAppData
+            HULL_CORE_WINDOWS_MACHINE = $null
+            CONTAINER_HOST = 'tcp://127.0.0.1:9999'
+        }
+    }
+}
+
+function Get-MachineState($Case, [string]$Name) {
+    return ([IO.File]::ReadAllText((Join-Path (Join-Path $Case.State 'machines') $Name))).Trim()
+}
+
+function Get-MachineCall($Case) {
+    return @(Get-Content -LiteralPath (Join-Path $Case.State 'calls') | ForEach-Object { [string]$_ })
+}
+
+function Get-CallVerb($Case) {
+    return @(Get-MachineCall $Case | ForEach-Object { (@($_ -split ' ') | Select-Object -First 3) -join ' ' })
+}
+
+if ($onWindows) {
+    Write-Output 'SKIP: machine lease cases need PowerShell 7 outside Windows (a script cannot stand in for podman.exe)'
+} else {
+    Invoke-TestCase 'Stopped hull machine is started for the build and stopped after' {
+        param($work)
+        $case = New-MachineCase $work @{ hull = 'stopped' }
+        $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
+        $verbs = Get-CallVerb $case
+        $expected = @('machine list --format', 'machine inspect hull', 'machine start hull', 'machine ssh hull',
+            'machine stop hull')
+        Confirm-Condition (($verbs -join '|') -ceq ($expected -join '|')) ('podman.exe calls: ' + ($verbs -join '|'))
+        Confirm-Condition (-not ((Get-MachineCall $case) -contains 'connection variables reached podman.exe')) 'connection variables reached podman.exe'
+        Confirm-Condition ((Get-MachineState $case 'hull') -ceq 'stopped') 'machine left running'
+        Confirm-Condition (@([IO.Directory]::GetFiles($case.Sessions, '*.lock')).Count -eq 0) 'session file left behind'
+        Confirm-Condition ($r.Stdout.Contains('--hull-toolchain add')) ('no registration command: ' + $r.Stdout)
+    }
+
+    Invoke-TestCase 'Foreign session file keeps the machine running' {
+        param($work)
+        $case = New-MachineCase $work @{ hull = 'running' }
+        [void][IO.Directory]::CreateDirectory($case.Sessions)
+        $held = New-Object IO.FileStream((Join-Path $case.Sessions 'wrapper.lock'), [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
+        try {
+            $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        } finally {
+            $held.Dispose()
+        }
+        Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
+        $verbs = Get-CallVerb $case
+        Confirm-Condition (-not ($verbs -contains 'machine start hull')) 'started a running machine'
+        Confirm-Condition (-not ($verbs -contains 'machine stop hull')) 'stopped the machine under a wrapper session'
+        Confirm-Condition ((Get-MachineState $case 'hull') -ceq 'running') 'machine stopped'
+    }
+
+    Invoke-TestCase 'Another running Podman machine is refused before the build' {
+        param($work)
+        $case = New-MachineCase $work @{ hull = 'stopped'; 'podman-machine-default' = 'running' }
+        $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -ne 0) 'expected a refusal'
+        Confirm-Condition ($r.Stderr.Contains('another Podman machine (podman-machine-default) is running')) ('refusal: ' + $r.Stderr)
+        Confirm-Condition ($r.Stderr.Contains('podman machine stop podman-machine-default')) ('stop guidance: ' + $r.Stderr)
+        $verbs = Get-CallVerb $case
+        Confirm-Condition (($verbs -join '|') -ceq 'machine list --format') ('podman.exe calls: ' + ($verbs -join '|'))
+        Confirm-Condition ((Get-MachineState $case 'podman-machine-default') -ceq 'running') 'stopped the other machine'
+        Confirm-Condition (-not $r.Stdout.Contains('--hull-toolchain add')) 'printed a registration command'
+    }
+
+    Invoke-TestCase 'Missing or rootful machine is refused before it starts' {
+        param($work)
+        $case = New-MachineCase $work @{}
+        $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -ne 0) 'expected a refusal for a missing machine'
+        Confirm-Condition ($r.Stderr.Contains('the Podman machine hull does not exist')) ('missing: ' + $r.Stderr)
+        Confirm-Condition ($r.Stderr.Contains('--hull-install')) ('setup guidance: ' + $r.Stderr)
+        [IO.File]::WriteAllText((Join-Path (Join-Path $case.State 'machines') 'hull'), "stopped`n")
+        [IO.File]::WriteAllText((Join-Path $case.State 'rootful-hull'), '')
+        $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -ne 0) 'expected a refusal for a rootful machine'
+        Confirm-Condition ($r.Stderr.Contains('must use rootless Podman')) ('rootful: ' + $r.Stderr)
+        Confirm-Condition (-not ((Get-CallVerb $case) -contains 'machine start hull')) 'started a refused machine'
+    }
+
+    Invoke-TestCase '-Machine takes precedence over HULL_CORE_WINDOWS_MACHINE' {
+        param($work)
+        $case = New-MachineCase $work @{ dev = 'stopped'; other = 'stopped' }
+        $case.Env['HULL_CORE_WINDOWS_MACHINE'] = 'dev'
+        $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
+        Confirm-Condition ((Get-CallVerb $case) -contains 'machine ssh dev') 'variable not used'
+        [IO.File]::WriteAllText((Join-Path $case.State 'calls'), '')
+        $r = Invoke-BuildScript $buildScript ('-Machine other -RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
+        $verbs = Get-CallVerb $case
+        Confirm-Condition ($verbs -contains 'machine ssh other') ('option not used: ' + ($verbs -join '|'))
+        Confirm-Condition (-not ($verbs -contains 'machine ssh dev')) 'variable won over the option'
+        $r = Invoke-BuildScript $buildScript ('-Machine ''bad name'' -RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -ne 0) 'accepted an invalid machine name'
+    }
+
+    Invoke-TestCase 'Failed build leaves the lease and stops the machine' {
+        param($work)
+        $case = New-MachineCase $work @{ hull = 'stopped' }
+        $case.Env['FAKE_SSH_STATUS'] = '3'
+        $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -ne 0) 'expected a failure'
+        Confirm-Condition ($r.Stderr.Contains('the build in the Podman machine failed')) ('failure: ' + $r.Stderr)
+        Confirm-Condition ((Get-CallVerb $case)[-1] -ceq 'machine stop hull') 'machine not stopped after the failure'
+        Confirm-Condition (@([IO.Directory]::GetFiles($case.Sessions, '*.lock')).Count -eq 0) 'session file left behind'
+        Confirm-Condition (-not $r.Stdout.Contains('--hull-toolchain add')) 'printed a registration command'
+    }
+
+    Invoke-TestCase 'A failed stop is a warning' {
+        param($work)
+        $case = New-MachineCase $work @{ hull = 'stopped' }
+        [IO.File]::WriteAllText((Join-Path $case.State 'stop-fail'), '')
+        $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
+        Confirm-Condition ($r.Stderr.Contains('warning: cannot stop the Podman machine hull: Error: boom')) ('warning: ' + $r.Stderr)
+        Confirm-Condition ($r.Stdout.Contains('--hull-toolchain add')) 'no registration command'
+    }
+
+    Invoke-TestCase 'MirrorOnly makes no podman.exe call' {
+        param($work)
+        $case = New-MachineCase $work @{ hull = 'stopped' }
+        $r = Invoke-BuildScript $buildScript ('-MirrorOnly -RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
+        Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
+        Confirm-Condition ((Get-MachineCall $case).Count -eq 0) 'called podman.exe'
+        Confirm-Condition (-not [IO.Directory]::Exists($case.Sessions)) 'created a lease'
+    }
+}
+
 Write-Output ('Summary: ' + $script:Passed + ' passed, ' + $script:Failed + ' failed')
 if ($script:Failed -gt 0) { exit 1 }

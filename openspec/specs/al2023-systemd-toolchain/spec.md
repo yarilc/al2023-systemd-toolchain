@@ -22,12 +22,12 @@ Provides a reproducible dual-architecture (`x86_64` and `aarch64`) Amazon Linux 
 - **THEN** it exits nonzero before building and states the engine requirement
 
 #### Scenario: Build on Apple Silicon macOS Podman Machine
-- **WHEN** an operator runs `./build.sh` from a native macOS terminal (`Darwin`, `arm64`) with a running rootless Podman Machine and shared checkout/output paths
-- **THEN** `build.sh` validates inputs locally, inspects the selected machine (`--machine` or `HULL_CORE_MACOS_MACHINE`, default `podman-machine-default`), runs `build.sh --arch aarch64 --recipe-dir ... --no-mirror --no-register-hint` inside the machine via `podman machine ssh`, writes the `aarch64` mirror profile on macOS (unless `--no-mirror`), and prints native macOS terminal registration commands
+- **WHEN** an operator runs `./build.sh` from a native macOS terminal (`Darwin`, `arm64`) with the dedicated rootless machine that a wrapper's setup created and shared checkout/output paths
+- **THEN** `build.sh` validates inputs locally, runs `build.sh --arch aarch64 --recipe-dir ... --no-mirror --no-register-hint` inside the selected machine (default `hull`) via `podman machine ssh` under the machine lease, writes the `aarch64` mirror profile on macOS (unless `--no-mirror`), and prints native macOS terminal registration commands
 
 #### Scenario: Build on Windows Podman Machine
-- **WHEN** an operator invokes `.\build.ps1` in PowerShell with the target rootless Podman Machine running on a local Windows drive and access to public ECR and the Amazon Linux 2023 RPM repository
-- **THEN** `build.ps1` runs `build.sh --arch <arch> --no-mirror --no-register-hint` inside that machine using the machine's CA bundle, builds `localhost/al2023-systemd:1.0.0` in the machine's rootless engine, and writes both the recipe and the architecture-matched mirror profile to the Windows output directory
+- **WHEN** an operator invokes `.\build.ps1` in PowerShell from a local Windows drive with the dedicated rootless machine that a wrapper's setup created and access to public ECR and the Amazon Linux 2023 RPM repository
+- **THEN** `build.ps1` runs `build.sh --arch <arch> --no-mirror --no-register-hint` inside the selected machine (default `hull`) under the machine lease, using the machine's CA bundle, builds `localhost/al2023-systemd:1.0.0` in the machine's rootless engine, and writes both the recipe and the architecture-matched mirror profile to the Windows output directory
 
 ### Requirement: Generate a recipe for the built image
 After build and ID inspection succeed, `build.sh` SHALL atomically write a schema 2 recipe (`al2023-systemd`, `default: false`, `registries: ["al2023"]`, notes under 300 chars citing `--hull-mirror add <file>`) binding the `sha256:` ID to `localhost/al2023-systemd:1.0.0`, plus the architecture-matched mirror profile (unless `--no-mirror`) in a `0700` `trusted()` dir outside the kit. `--mirror-only`/`-MirrorOnly` SHALL install only the mirror profile without Podman.
@@ -76,7 +76,7 @@ Unless `--no-register-hint`/`-NoRegisterHint` is given, `build.sh` and `build.ps
 - **THEN** it prints no registration command
 
 ### Requirement: Register and use the image offline
-The recipe SHALL copy the local image into the shared toolchain library and verify AL2023 and systemd offline. `README.md` SHALL cover native Linux (`x86_64` and `aarch64`), WSL2, Windows, and macOS Apple Silicon (Model B, `hull-ref-1+` / `hull-ref-1+`): prerequisites, `--arch`/`--machine`, SELinux CA staging, optional mirror registration, explicit mirror activation, split-CDN `dnf` `gpgcheck=1`, `/toolchains/toolchains.md`, and both smoke tests.
+The recipe SHALL copy the local image into the shared toolchain library and verify AL2023 and systemd offline. `README.md` SHALL cover native Linux (`x86_64` and `aarch64`), WSL2, Windows, and macOS Apple Silicon (Model B, `hull-ref-1+`): prerequisites, the dedicated `hull` machine, `--arch`/`--machine`, SELinux CA staging, optional mirror registration, explicit mirror activation, split-CDN `dnf` `gpgcheck=1`, `/toolchains/toolchains.md`, and both smoke tests.
 
 #### Scenario: Register for a running session
 - **WHEN** an operator registers the recipe on the Linux/WSL2 host or Podman Machine hosting a session that already has a container engine
@@ -88,7 +88,12 @@ The recipe SHALL copy the local image into the shared toolchain library and veri
 
 #### Scenario: Follow the README on Apple Silicon macOS
 - **WHEN** an operator reads the macOS section of `README.md`
-- **THEN** it documents running `./build.sh` and the printed sandbox wrapper commands directly from a native macOS terminal (`hull-ref-1+` / `hull-ref-1+`) without manual `podman machine ssh`, `$HOME` shared paths, host CA trust behind proxies, and Podman Machine recreation
+- **THEN** it documents running `./build.sh` and the printed sandbox wrapper commands directly from a native macOS terminal with a `hull-ref-1+` wrapper, without manual `podman machine ssh`, `$HOME` shared paths, host CA trust behind proxies, and Podman Machine recreation
+
+#### Scenario: README explains the dedicated machine
+- **WHEN** an operator reads the macOS or Windows section of `README.md`
+- **THEN** it states that the build runs in the `hull` machine that the wrappers' setup creates, that the build starts and stops it like a wrapper session, and that it refuses while another machine such as `podman-machine-default` runs
+- **AND** it states that an image built in another machine must be built again in `hull` before `--hull-toolchain add`
 
 #### Scenario: README registration commands pass the location check
 - **WHEN** an operator copies a registration example from the README on Linux, WSL, Windows, or macOS
@@ -130,3 +135,42 @@ The project SHALL provide an LF-encoded mirror smoke test (`tests/smoke-dnf-mirr
 #### Scenario: Mirror DNF smoke test reports missing image or inactive mirror
 - **WHEN** the image is unavailable or the local mirror does not serve the AL2023 split-CDN `repomd.xml`
 - **THEN** `tests/smoke-dnf-mirror.sh` exits nonzero with a diagnostic pointing to `README.md` (mentioning `--mirror-default` and `.hull-mirrors.json`) and leaves no container behind
+
+### Requirement: Build in the hull machine under the machine lease
+On macOS and Windows the build SHALL run in the dedicated `hull` machine unless `--machine`/`-Machine` or `HULL_CORE_MACOS_MACHINE`/`HULL_CORE_WINDOWS_MACHINE` names another. It SHALL join that machine's lease as hull-core documents it for host tools: start the machine when stopped, hold a session lock for the whole build, and on exit stop the machine when no other session lock is held. `--mirror-only`/`-MirrorOnly` SHALL use no machine.
+
+#### Scenario: Stopped machine started and stopped around the build
+- **WHEN** an operator runs `./build.sh` on macOS or `.\build.ps1` on Windows while `hull` exists and is stopped, no other Podman machine runs, and no wrapper session is open
+- **THEN** the script starts `hull`, builds in it, writes the recipe and the mirror profile, stops `hull` before it exits, and prints the registration commands
+
+#### Scenario: Open wrapper session shares the machine
+- **WHEN** a wrapper session holds the lease of `hull` while the build runs
+- **THEN** the script does not start `hull` again and does not stop it on exit, and the session keeps running
+
+#### Scenario: Last wrapper session ends during the build
+- **WHEN** the last wrapper session exits while the build runs in `hull`
+- **THEN** `hull` keeps running until the build ends, and the script stops it on exit
+
+#### Scenario: Build fails or is interrupted
+- **WHEN** the build in the machine fails, or the operator interrupts the script after it joined the lease
+- **THEN** the script releases its session lock, stops `hull` when no other session lock is held, exits nonzero and prints no registration command
+
+#### Scenario: Another Podman machine is running
+- **WHEN** another Podman machine such as `podman-machine-default` is running or starting
+- **THEN** the script exits nonzero before starting `hull` or building, names the running machine, asks to stop it, and leaves it running
+
+#### Scenario: Dedicated machine missing or rootful
+- **WHEN** the selected machine does not exist, or its engine is rootful
+- **THEN** the script exits nonzero before starting it or building, asking to run a wrapper's `--hull-setup` for a missing machine, or stating that the wrappers need a rootless machine
+
+#### Scenario: Machine named by option or variable
+- **WHEN** an operator passes `--machine dev` or sets `HULL_CORE_MACOS_MACHINE=dev` on macOS, or passes `-Machine dev` or sets `HULL_CORE_WINDOWS_MACHINE=dev` on Windows
+- **THEN** the build runs in `dev` under the lease of `dev`, and the option takes precedence over the variable
+
+#### Scenario: Stopping the machine fails
+- **WHEN** the build succeeded and stopping the machine on exit fails
+- **THEN** the script reports a warning naming the machine and keeps the build's exit status and registration commands
+
+#### Scenario: Mirror-only install uses no machine
+- **WHEN** an operator runs `--mirror-only` or `-MirrorOnly`
+- **THEN** the script runs no Podman command and creates no lease file
