@@ -17,7 +17,7 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Run `AL2023_TOOLCHAIN_TEST_TMPDIR=<private dir> HULL_REFERENCE_DIR=../hull-core python3 -m unittest discover -s tests -v` and compare it with `main` on the same host. Also run `python3 -I ../hull-core/tools/legacy-names.py .`, `openspec validate fix-network-none-mirror-probe --strict` and `git diff --check`. Record the results in a "Verification record" section of this design.
+- [x] 3.1 Run `AL2023_TOOLCHAIN_TEST_TMPDIR=<private dir> HULL_REFERENCE_DIR=../hull-core python3 -m unittest discover -s tests -v` and compare it with `main` on the same host. Also run `python3 -I ../hull-core/tools/legacy-names.py .`, `openspec validate fix-network-none-mirror-probe --strict` and `git diff --check`. Record the results in a "Verification record" section of this design.
 
 ## Follow-up after closure
 

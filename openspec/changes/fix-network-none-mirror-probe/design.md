@@ -70,3 +70,15 @@ The `dnf` example with `--network=host` in "Use DNF through the Amazon Linux 202
 
 - **[Risk]** A future `dnf` or `librepo` prints a different connection error and the probe reports "failed without a connection error". → **Mitigation:** the test fails loudly, never passing silently. The diagnostic shows the new text, so the patterns can be extended.
 - **[Trade-off]** The probe still needs the real image and a session engine. The unit tests cover the classification with a fake engine; the live check runs in the session and on the operator's hosts.
+
+## Verification record
+
+The checks ran on 2026-12-06 in a Claude Code session on the `hull` machine (Linux aarch64 `7.2.11-300.fc45.aarch64`, Python 3.11.2), with npm absent from `PATH` and private workspace scratch storage. An independent Haiku subagent ran the suites; its report was checked against the logs.
+
+| Check | Result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` with `AL2023_TOOLCHAIN_TEST_TMPDIR` and `HULL_REFERENCE_DIR=../hull-core`, branch `605ed4d` | 51 tests: 4 failures and 3 errors. |
+| Same suite on `main` (`1067be6`, exported) | 50 tests: 6 failures and 3 errors. The 7 failures common to both are the build and mirror-only cases that expect the `x86_64` profile on this `aarch64` host (the 2026-12-05 record). The 2 failures only on `main` are the smoke cases that this change makes independent of the architecture; they pass on the branch. The new case `test_smoke_dnf_mirror_fails_when_network_none_probe_fails_without_connection_error` passes. No test fails only on the branch. |
+| Live probe: the exact probe block of `tests/smoke-dnf-mirror.sh`, run against `localhost/al2023-systemd:1.0.0` with `--network=none` | `dnf` exited 1 with `Curl error (7): Could not connect to server … [Failed to connect to 127.0.0.1:18081 after 0 ms: Could not connect to server]`; the classification reported isolation. The same block without `--setopt=m-al2023.skip_if_unavailable=False` reproduced the false "unexpectedly reached the local mirror". |
+| `bash -n tests/smoke-dnf-mirror.sh`, `python3 -I ../hull-core/tools/legacy-names.py .`, `openspec validate fix-network-none-mirror-probe --strict`, `git diff --check main` | Passed. |
+| ShellCheck | Unavailable in the session: no `shellcheck` binary or image. |
