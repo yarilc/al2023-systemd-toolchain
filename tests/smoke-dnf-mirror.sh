@@ -146,9 +146,12 @@ container_id=$(timeout 60 podman create --name "$container_name" --pull=never --
 timeout 60 podman start "$container_id" >/dev/null \
     || fail 'Could not start the Amazon Linux 2023 mirror smoke container.'
 
+# Amazon Linux 2023's dnf.conf sets skip_if_unavailable=True: without the
+# per-repository override, dnf skips an unreachable mirror and exits 0.
 timeout 180 podman exec "$container_id" dnf -y --disablerepo='*' \
     --repofrompath="m-al2023,${repo_url}" \
     --enablerepo=m-al2023 \
+    --setopt=m-al2023.skip_if_unavailable=False \
     --setopt=m-al2023.gpgcheck=1 \
     --setopt=m-al2023.gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-amazon-linux-2023 \
     install -- "$pkg" \
@@ -157,12 +160,20 @@ timeout 180 podman exec "$container_id" dnf -y --disablerepo='*' \
 timeout 30 podman exec "$container_id" rpm -q -- "$pkg" >/dev/null \
     || fail "Package $pkg was not installed inside the disposable container."
 
-if timeout 60 podman run --rm --name "$netnone_name" --pull=never --network=none \
+# Isolation holds only when dnf could not connect: exit 0 means the container
+# reached the mirror, and any other failure proves nothing about isolation.
+netnone_status=0
+netnone_out=$(timeout 60 podman run --rm --name "$netnone_name" --pull=never --network=none \
     --entrypoint dnf "$image" -y --disablerepo='*' \
     --repofrompath="m-al2023,${repo_url}" \
     --enablerepo=m-al2023 \
+    --setopt=m-al2023.skip_if_unavailable=False \
     --setopt=m-al2023.gpgcheck=1 \
     --setopt=m-al2023.gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-amazon-linux-2023 \
-    makecache >/dev/null 2>&1; then
+    makecache 2>&1) || netnone_status=$?
+if (( netnone_status == 0 )); then
     fail "Container with --network=none unexpectedly reached the local mirror ($repo_url)."
+fi
+if ! grep -qE "Curl error \(7\)|Could not connect|Couldn't connect|Failed to connect" <<<"$netnone_out"; then
+    fail "The --network=none isolation probe failed without a connection error (status $netnone_status): $(tail -n 5 <<<"$netnone_out")"
 fi

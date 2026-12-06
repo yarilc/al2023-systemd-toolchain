@@ -374,13 +374,17 @@ target=$(podman run --detach --rm --pull=never --network=host \
 podman exec "$target" dnf -y --disablerepo='*' \
     --repofrompath="m-al2023,$repo" \
     --enablerepo=m-al2023 \
+    --setopt=m-al2023.skip_if_unavailable=False \
     --setopt=m-al2023.gpgcheck=1 \
     --setopt=m-al2023.gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-amazon-linux-2023 \
     install tree
 podman stop "$target"
 ```
 
-You can use the same `dnf` flags inside a `Containerfile` built with
+Amazon Linux 2023's `/etc/dnf/dnf.conf` sets `skip_if_unavailable=True`:
+without `--setopt=m-al2023.skip_if_unavailable=False`, `dnf` skips an
+unreachable mirror and reports only that the package is missing. You can use
+the same `dnf` flags inside a `Containerfile` built with
 `podman build --pull=never --network=host`.
 
 ### Verify DNF through the mirror in a session
