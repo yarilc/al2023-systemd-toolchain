@@ -37,6 +37,32 @@ commands printed by the script as shown.
 workspace.** The build runs on the host with network access, and the wrappers
 refuse recipe and mirror files inside a session's writable mounts.
 
+**On macOS and Windows the image must be built in the wrappers' `hull`
+machine.** The wrappers run in a dedicated rootless Podman Machine named
+`hull`, and `--hull-toolchain add` looks for the local image in that machine's
+engine. An image built in another machine, such as `podman-machine-default`,
+is not visible there, and `add` stops with `The host engine has no local image
+sha256:...`. To fix it:
+
+1. Stop the other machine.
+2. Run the build again; it now builds in `hull` and rewrites the recipe with the new image ID.
+3. Run the printed `add` again.
+
+The mirror profile does not change and stays registered.
+
+The wrappers start `hull` for a session and stop it when the last session ends.
+The build joins the same machine lease, as hull-core describes it for host tools
+in [docs/macos.md](https://github.com/yarilc/hull-core/blob/main/docs/macos.md#machine-lease-for-host-tools)
+and [docs/windows.md](https://github.com/yarilc/hull-core/blob/main/docs/windows.md#machine-lease-for-host-tools):
+- it refuses while another Podman Machine runs, and never stops that machine;
+- it refuses a missing or rootful `hull`;
+- it starts `hull` when it is stopped, and stops it again when the build ends and no wrapper session or other tool uses it;
+- a wrapper session open during the build shares the machine, and keeps it running if the build ends first.
+
+The printed `--hull-toolchain add` then starts and stops `hull` again on its
+own. If you close the terminal or console during a build, `hull` may stay
+running until the next wrapper session or build ends.
+
 ### Linux and WSL
 
 Use this workflow on a native Linux host (`x86_64` or `aarch64`) or inside a
@@ -92,7 +118,7 @@ not a local `unix://` socket. It creates
 writes both `al2023-systemd-1.0.0.json` and
 `al2023-mirror-2023.12.20261120-<arch>.json`. Useful options:
 - `--arch x86_64|aarch64`: override architecture auto-detection (`amd64`/`x64` and `arm64` are normalized; full builds require matching host architecture);
-- `--machine NAME`: select the Podman Machine on macOS (default: `$HULL_CORE_MACOS_MACHINE` or `podman-machine-default`; macOS only);
+- `--machine NAME`: select the Podman Machine on macOS (default: `$HULL_CORE_MACOS_MACHINE` or `hull`, the wrappers' machine; macOS only);
 - `--recipe-dir DIR`: write into a private directory outside the kit;
 - `--ca-bundle FILE`: custom CA bundle for the build;
 - `--mirror-name NAME`: install the mirror profile under a custom name (default `al2023`);
@@ -151,8 +177,9 @@ sandbox wrapper natively inside a standalone WSL2 Linux distribution instead,
 follow [Linux and WSL](#linux-and-wsl).
 
 Prerequisites:
-- a running rootless Podman Machine with the WSL provider and a configured
-  sandbox wrapper (`--hull-setup`);
+- the dedicated rootless `hull` Podman Machine (WSL provider) that a hull
+  wrapper's `--hull-install` or `--hull-setup` creates; it may be stopped,
+  but `podman-machine-default` and any other machine must be stopped;
 - Windows PowerShell 5.1 or PowerShell 7 allowing local scripts (for example
   `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`);
 - this checkout and the recipe directory on a local Windows drive letter;
@@ -175,13 +202,15 @@ podman machine list
 .\build.ps1
 ```
 
-`build.ps1` validates options on Windows, runs
+`build.ps1` validates options on Windows, joins the machine lease of `hull`
+(starting it when it is stopped), runs
 `build.sh --arch <arch> --no-mirror --no-register-hint` inside the Podman
 Machine via `podman machine ssh` against the machine's rootless engine and CA
-bundle, and then atomically writes `al2023-mirror-2023.12.20261120-<arch>.json`
+bundle, leaves the lease (stopping `hull` when nothing else uses it), and then atomically writes `al2023-mirror-2023.12.20261120-<arch>.json`
 (LF, UTF-8 without BOM) natively on Windows under
 `%LOCALAPPDATA%\al2023-systemd-toolchain`. Supported parameters: `-Arch`
-(`x86_64` or `aarch64`), `-Machine` (default `podman-machine-default`),
+(`x86_64` or `aarch64`), `-Machine` (default `$env:HULL_CORE_WINDOWS_MACHINE`
+or `hull`),
 `-RecipeDir` (on a drive letter outside the kit), `-MirrorName` (default
 `al2023`), `-MirrorDefault`, `-MirrorOnly` (writes only the mirror profile on
 Windows without invoking Podman Machine), and `-NoRegisterHint`.
@@ -216,15 +245,13 @@ again.
 ### macOS (Apple Silicon Podman Machine)
 
 Use this workflow from a native macOS terminal (`zsh` or `bash`) on Apple
-Silicon (`arm64` / `aarch64`) when running Podman Desktop's Linux Podman
-Machine with a `hull-ref-1+` managed sandbox command (`hull-ref-1+`
-required for SELinux-enforcing Podman Machine Linux guests).
+Silicon (`arm64` / `aarch64`) with a `hull-ref-1+` managed sandbox command.
 
 Prerequisites:
-- a running rootless Podman Machine (`podman machine list`) and a configured
-  macOS sandbox wrapper (`--hull-install` / `--hull-setup`,
-  `hull-ref-1+` recommended) with an engine image that supports nested
-  systemd cgroup delegation;
+- the dedicated rootless `hull` Podman Machine that a hull wrapper's
+  `--hull-install` / `--hull-setup` creates, with an engine image that
+  supports nested systemd cgroup delegation; `hull` may be stopped, but
+  `podman-machine-default` and any other machine must be stopped;
 - Python 3 on macOS (also required by the sandbox wrapper);
 - keep this checkout and `--recipe-dir` under a host path shared with the
   Podman Machine at the same absolute path (such as
@@ -244,11 +271,12 @@ cd ~/kits/al2023-systemd-toolchain
 ./build.sh
 ```
 
-`build.sh` automatically detects `Darwin` (`arm64` -> `aarch64`), checks that
-the selected rootless Podman Machine (`--machine`, defaulting to
-`$HULL_CORE_MACOS_MACHINE` or `podman-machine-default`) is running,
-delegates the native `aarch64` build inside the machine automatically (with
-SELinux-safe CA staging), writes `al2023-systemd-1.0.0.json` and
+`build.sh` automatically detects `Darwin` (`arm64` -> `aarch64`), joins the
+machine lease of the selected rootless Podman Machine (`--machine`, defaulting
+to `$HULL_CORE_MACOS_MACHINE` or `hull`) with `tools/machine_lease.py`,
+starting it when it is stopped, delegates the native `aarch64` build inside
+the machine automatically (with SELinux-safe CA staging), stops the machine
+again when no wrapper session uses it, writes `al2023-systemd-1.0.0.json` and
 `al2023-mirror-2023.12.20261120-aarch64.json` under
 `~/.config/al2023-systemd-toolchain` (mode `0700`), and prints the exact
 commands to run directly from your macOS terminal — no manual
@@ -392,3 +420,7 @@ build required):
   powershell -NoProfile -ExecutionPolicy Bypass -File tests\build_ps1_tests.ps1
   pwsh -NoProfile -File tests/build_ps1_tests.ps1
   ```
+
+  The machine lease cases of `tests/build_ps1_tests.ps1` need PowerShell 7 on
+  Linux or macOS, where a script can stand in for `podman.exe`; on Windows
+  they are skipped.

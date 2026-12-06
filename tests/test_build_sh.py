@@ -367,16 +367,12 @@ class BuildShTests(unittest.TestCase):
         self.assertNotEqual(res_mach.returncode, 0)
         self.assertIn('macOS', res_mach.stderr)
 
-    def test_macos_darwin_delegates_build_via_podman_machine_ssh(self):
-        work = self.require_trusted_work()
+    def mac_fixture(self, work, machines):
+        """Fake Darwin uname and a stateful fake podman (machine list/inspect/start/stop/ssh)."""
         home = work / 'mac-home'
         home.mkdir(mode=0o700)
-        out_dir = work / 'mac-out'
         fake_bin = work / 'mac-bin'
         fake_bin.mkdir(mode=0o700)
-        ssh_log = work / 'mac-podman.log'
-
-        # Stub uname to report Darwin + arm64
         fake_uname = fake_bin / 'uname'
         fake_uname.write_text(
             '#!/bin/sh\n'
@@ -384,61 +380,120 @@ class BuildShTests(unittest.TestCase):
             encoding='utf-8',
         )
         os.chmod(fake_uname, 0o755)
-
-        # Stub podman machine inspect + machine ssh (writing the expected guest recipe)
+        state = work / 'mac-state.json'
+        state.write_text(json.dumps({'machines': machines}), encoding='utf-8')
+        log = work / 'mac-podman.log'
+        recipe = json.dumps({
+            'schema': 2, 'name': 'al2023-systemd', 'version': '1.0.0', 'default': False,
+            'images': [{'local': SAMPLE_IMAGE_ID, 'name': 'localhost/al2023-systemd:1.0.0'}],
+            'registries': ['al2023'], 'check': ['true'], 'notes': ['n'],
+        })
         fake_podman = fake_bin / 'podman'
         fake_podman.write_text(
-            '#!/usr/bin/env bash\n'
-            'set -euo pipefail\n'
-            f'printf "%s\\n" "$*" >> {str(ssh_log)!r}\n'
-            'if [ "${1:-}" = "machine" ] && [ "${2:-}" = "inspect" ]; then\n'
-            '  [ -z "${CONTAINER_HOST:-}" ] && [ -z "${CONTAINER_CONNECTION:-}" ] || exit 9\n'
-            '  printf \'[{"Name":"%s","State":"running","Rootful":false}]\\n\' "$3"\n'
-            '  exit 0\n'
-            'fi\n'
-            'if [ "${1:-}" = "machine" ] && [ "${2:-}" = "ssh" ]; then\n'
-            f'  mkdir -p {str(out_dir)!r}\n'
-            f'  printf \'{{"schema":2,"name":"al2023-systemd","version":"1.0.0","default":false,'
-            f'"images":[{{"local":"{SAMPLE_IMAGE_ID}","name":"localhost/al2023-systemd:1.0.0"}}],'
-            f'"registries":["al2023"],"check":["true"],"notes":["n"]}}\\n\' > {str(out_dir / "al2023-systemd-1.0.0.json")!r}\n'
-            '  exit 0\n'
-            'fi\n'
-            'exit 1\n',
+            '#!/usr/bin/env python3\n'
+            'import json, os, shlex, sys\n'
+            f'STATE, LOG, RECIPE = {str(state)!r}, {str(log)!r}, {recipe!r}\n'
+            'args = sys.argv[1:]\n'
+            'with open(LOG, "a") as f:\n'
+            '    f.write(" ".join(args) + "\\n")\n'
+            'if any(n in os.environ for n in ("CONTAINER_HOST", "CONTAINER_CONNECTION", "DOCKER_HOST")):\n'
+            '    sys.exit(9)\n'
+            'data = json.load(open(STATE))\n'
+            'machines = data["machines"]\n'
+            'def save():\n'
+            '    json.dump(data, open(STATE, "w"))\n'
+            'if args[:2] == ["machine", "list"]:\n'
+            '    print(json.dumps([{"Name": m["Name"], "Running": m["Running"]} for m in machines]))\n'
+            '    sys.exit(0)\n'
+            'match = [m for m in machines if m["Name"] == args[2]]\n'
+            'if not match:\n'
+            '    sys.exit(125)\n'
+            'if args[:2] == ["machine", "inspect"]:\n'
+            '    print(json.dumps([{"Name": args[2], "Rootful": False}]))\n'
+            'elif args[:2] == ["machine", "start"]:\n'
+            '    match[0]["Running"] = True; save()\n'
+            'elif args[:2] == ["machine", "stop"]:\n'
+            '    match[0]["Running"] = False; save()\n'
+            'elif args[:2] == ["machine", "ssh"]:\n'
+            '    if not match[0]["Running"]:\n'
+            '        sys.exit(125)\n'
+            '    words = shlex.split(args[3])\n'
+            '    out = words[words.index("--recipe-dir") + 1]\n'
+            '    os.makedirs(out, exist_ok=True)\n'
+            '    open(os.path.join(out, "al2023-systemd-1.0.0.json"), "w").write(RECIPE + "\\n")\n'
+            'else:\n'
+            '    sys.exit(99)\n',
             encoding='utf-8',
         )
         os.chmod(fake_podman, 0o755)
+        return home, fake_bin, state, log
+
+    def test_macos_darwin_delegates_build_via_podman_machine_ssh(self):
+        work = self.require_trusted_work()
+        home, fake_bin, state, log = self.mac_fixture(work, [{'Name': 'hull', 'Running': False}])
+        out_dir = work / 'mac-out'
 
         env = self.base_env(home, fake_bin)
         env['CONTAINER_HOST'] = 'tcp://127.0.0.1:9999'
-        env['HULL_CORE_MACOS_MACHINE'] = 'dev-vm'
         res = self.run_build('--recipe-dir', str(out_dir), env=env)
         self.assertEqual(res.returncode, 0, res.stderr)
 
-        calls = ssh_log.read_text(encoding='utf-8')
-        self.assertIn('machine inspect dev-vm', calls)
-        self.assertIn('machine ssh dev-vm bash ', calls)
-        self.assertIn('--arch aarch64', calls)
-        self.assertIn('--no-mirror --no-register-hint', calls)
+        calls = log.read_text(encoding='utf-8').splitlines()
+        self.assertEqual([' '.join(c.split()[:3]) for c in calls],
+                         ['machine list --format', 'machine inspect hull', 'machine start hull',
+                          'machine ssh hull', 'machine stop hull'])
+        ssh = [c for c in calls if c.startswith('machine ssh hull bash ')][0]
+        self.assertIn('--arch aarch64', ssh)
+        self.assertIn('--no-mirror --no-register-hint', ssh)
+        self.assertFalse(json.loads(state.read_text())['machines'][0]['Running'])
         self.assertEqual(
             (out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json').read_bytes(),
             MIRROR_ARM64_PROFILE.read_bytes(),
         )
         self.assertIn('--hull-toolchain add ' + str(out_dir / 'al2023-systemd-1.0.0.json'), res.stdout)
         self.assertIn('--hull-mirror add ' + str(out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json'), res.stdout)
+        sessions = home / '.local/state/hull/machines/hull/sessions'
+        self.assertEqual(list(sessions.glob('*.lock')), [])
 
-        # Stopped machine fails cleanly before ssh or writing mirror
-        fake_podman.write_text(
-            '#!/usr/bin/env bash\n'
-            'printf \'[{"Name":"%s","State":"stopped","Rootful":false}]\\n\' "$3"\n',
-            encoding='utf-8',
-        )
-        stopped_dir = work / 'mac-stopped'
-        res_stop = self.run_build('--recipe-dir', str(stopped_dir), env=env)
-        self.assertNotEqual(res_stop.returncode, 0)
-        self.assertIn('stopped', res_stop.stderr)
-        self.assertFalse(stopped_dir.exists())
+    def test_macos_machine_variable_and_option_precedence(self):
+        work = self.require_trusted_work()
+        home, fake_bin, _, log = self.mac_fixture(
+            work, [{'Name': 'dev', 'Running': True}, {'Name': 'other', 'Running': False}])
+        env = self.base_env(home, fake_bin)
+        env['HULL_CORE_MACOS_MACHINE'] = 'dev'
+        res = self.run_build('--recipe-dir', str(work / 'out-dev'), env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('machine ssh dev bash ', log.read_text(encoding='utf-8'))
+        log.write_text('', encoding='utf-8')
+        # The first build left no lease, so it stopped dev; --machine wins over the variable.
+        res = self.run_build('--machine', 'other', '--recipe-dir', str(work / 'out-other'), env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        calls = log.read_text(encoding='utf-8')
+        self.assertIn('machine ssh other bash ', calls)
+        self.assertNotIn('machine ssh dev', calls)
 
-        # --mirror-only on Darwin arm64 writes aarch64 mirror without touching podman
+    def test_macos_refuses_another_running_machine_before_ssh(self):
+        work = self.require_trusted_work()
+        home, fake_bin, state, log = self.mac_fixture(
+            work, [{'Name': 'hull', 'Running': False}, {'Name': 'podman-machine-default', 'Running': True}])
+        env = self.base_env(home, fake_bin)
+        refused_dir = work / 'mac-refused'
+        res = self.run_build('--recipe-dir', str(refused_dir), env=env)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn('another Podman Machine (podman-machine-default) is running', res.stderr)
+        self.assertIn('podman machine stop podman-machine-default', res.stderr)
+        calls = log.read_text(encoding='utf-8')
+        self.assertNotIn('machine start', calls)
+        self.assertNotIn('machine ssh', calls)
+        self.assertNotIn('machine stop', calls)
+        self.assertTrue(json.loads(state.read_text())['machines'][1]['Running'])
+        self.assertFalse(refused_dir.exists())
+
+    def test_macos_mirror_only_does_not_call_podman(self):
+        work = self.require_trusted_work()
+        home, fake_bin, _, _ = self.mac_fixture(work, [{'Name': 'hull', 'Running': False}])
+        fake_podman = fake_bin / 'podman'
+        env = self.base_env(home, fake_bin)
         fake_podman.write_text('#!/bin/sh\nexit 99\n', encoding='utf-8')
         mo_dir = work / 'mac-mirror-only'
         res_mo = self.run_build('--mirror-only', '--recipe-dir', str(mo_dir), env=env)
@@ -1059,7 +1114,12 @@ class ReadmeTests(unittest.TestCase):
             f'al2023-mirror-{AL2023_RELEASE}-x86_64.json',
             f'al2023-mirror-{AL2023_RELEASE}-aarch64.json',
             'hull-ref-1+',
-            'hull-ref-1+',
+            '`hull`',
+            'tools/machine_lease.py',
+            'HULL_CORE_MACOS_MACHINE',
+            'HULL_CORE_WINDOWS_MACHINE',
+            'machine-lease-for-host-tools',
+            'The host engine has no local image',
             'container_file_t:s0',
             'podman machine ssh',
             './build.sh',
@@ -1107,6 +1167,11 @@ class ReadmeTests(unittest.TestCase):
                 self.assertIn(expected, text)
         self.assertNotIn('cd ~ &&', text)
         self.assertNotIn('cd "$HOME" &&', text)
+        # The wrappers' hull machine is the default; podman-machine-default is only named to be stopped.
+        self.assertNotIn('`hull-ref-1+` / `hull-ref-1+`', text)
+        self.assertNotIn('`hull-ref-1+` recommended', text)
+        self.assertNotIn('or `podman-machine-default`', text)
+        self.assertNotIn('default `podman-machine-default`', text)
 
 
 if __name__ == '__main__':
