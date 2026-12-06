@@ -630,6 +630,10 @@ if (-not $MirrorOnly.IsPresent) {
     $script:Lease = $null
     try {
         Enter-HullMachineLease $Machine
+        # Like the probes, the build ignores the operator's Podman connection settings.
+        foreach ($name in @('CONTAINER_HOST', 'CONTAINER_CONNECTION', 'DOCKER_HOST')) {
+            [Environment]::SetEnvironmentVariable($name, $null)
+        }
         Write-Output ('Running build.sh in the Podman machine ' + $Machine)
         & podman.exe machine ssh $Machine $command
         $code = $LASTEXITCODE
