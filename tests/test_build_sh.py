@@ -967,7 +967,15 @@ class SmokeScriptTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return server.server_address[1], seen_paths
 
-    def make_smoke_podman(self, *, image_exists=True, netnone_succeeds=False):
+    def repomd_paths(self, profile):
+        """The split-CDN repomd.xml paths of both architectures, so the cases run on any host."""
+        return {
+            f'/mirror/{profile}/core/al2023/core/guids/{AL2023_GUID}/{arch}/repodata/repomd.xml'
+            for arch in ('x86_64', 'aarch64')
+        }
+
+    def make_smoke_podman(self, *, image_exists=True, netnone='isolated'):
+        """A fake session engine; netnone is the --network=none probe outcome: isolated, reached or other."""
         fake_bin = self.work / 'smoke-bin'
         fake_bin.mkdir(exist_ok=True)
         log_file = self.work / 'smoke-podman.log'
@@ -984,7 +992,17 @@ class SmokeScriptTests(unittest.TestCase):
             '  create) echo "cid-al2023-123"; exit 0 ;;\n'
             '  start) exit 0 ;;\n'
             '  exec) exit 0 ;;\n'
-            f'  run) exit {0 if netnone_succeeds else 1} ;;\n'
+            '  run)\n'
+            f'    case {netnone!r} in\n'
+            '      reached) exit 0 ;;\n'
+            '      isolated)\n'
+            '        echo "  - Curl error (7): Could not connect to server for http://127.0.0.1:18081/mirror/ '
+            '[Failed to connect to 127.0.0.1:18081 after 0 ms: Could not connect to server]"\n'
+            '        echo "Error: Failed to download metadata for repo \'m-al2023\'" >&2\n'
+            '        exit 1 ;;\n'
+            '      *) echo "Error: localhost/al2023-systemd:1.0.0: image not known" >&2; exit 125 ;;\n'
+            '    esac\n'
+            '    ;;\n'
             '  rm) exit 0 ;;\n'
             'esac\n'
             'exit 1\n',
@@ -1007,19 +1025,21 @@ class SmokeScriptTests(unittest.TestCase):
         )
 
     def test_smoke_dnf_mirror_passes_default_and_custom_args_and_cleans_up(self):
-        repomd_suffix = f'/core/al2023/core/guids/{AL2023_GUID}/x86_64/repodata/repomd.xml'
-        port, seen = self.start_mock_mirror({
-            '/mirror/al2023' + repomd_suffix,
-            '/mirror/corporate-al2023' + repomd_suffix,
-        })
-        fake_bin, log_file = self.make_smoke_podman(image_exists=True, netnone_succeeds=False)
+        port, seen = self.start_mock_mirror(self.repomd_paths('al2023') | self.repomd_paths('corporate-al2023'))
+        fake_bin, log_file = self.make_smoke_podman(image_exists=True, netnone='isolated')
         base_url = f'http://127.0.0.1:{port}/mirror'
 
         res = self.run_smoke(fake_bin=fake_bin, extra_env={'AL2023_MIRROR_BASE': base_url})
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn('Amazon Linux 2023 DNF mirror smoke test passed (tree via al2023).', res.stdout)
-        self.assertIn('/mirror/al2023' + repomd_suffix, seen)
+        self.assertTrue(self.repomd_paths('al2023') & set(seen), seen)
         calls = log_file.read_text(encoding='utf-8')
+        install = [line for line in calls.splitlines() if line.startswith('exec ') and 'install -- tree' in line]
+        probe = [line for line in calls.splitlines() if line.startswith('run ') and '--network=none' in line]
+        self.assertEqual(len(install), 1, calls)
+        self.assertEqual(len(probe), 1, calls)
+        for line in install + probe:
+            self.assertIn('--setopt=m-al2023.skip_if_unavailable=False', line)
         self.assertIn('image exists localhost/al2023-systemd:1.0.0', calls)
         self.assertIn('--setopt=m-al2023.gpgcheck=1', calls)
         self.assertIn('file:///etc/pki/rpm-gpg/RPM-GPG-KEY-amazon-linux-2023', calls)
@@ -1035,12 +1055,12 @@ class SmokeScriptTests(unittest.TestCase):
         )
         self.assertEqual(res_custom.returncode, 0, res_custom.stderr)
         self.assertIn('Amazon Linux 2023 DNF mirror smoke test passed (jq via corporate-al2023).', res_custom.stdout)
-        self.assertIn('/mirror/corporate-al2023' + repomd_suffix, seen)
+        self.assertTrue(self.repomd_paths('corporate-al2023') & set(seen), seen)
 
     def test_smoke_dnf_mirror_selects_aarch64_path_on_arm64(self):
         arm_repomd = f'/mirror/al2023/core/al2023/core/guids/{AL2023_GUID}/aarch64/repodata/repomd.xml'
         port, seen = self.start_mock_mirror({arm_repomd})
-        fake_bin, _ = self.make_smoke_podman(image_exists=True, netnone_succeeds=False)
+        fake_bin, _ = self.make_smoke_podman(image_exists=True, netnone='isolated')
         fake_uname = fake_bin / 'uname'
         fake_uname.write_text('#!/bin/sh\necho aarch64\n', encoding='utf-8')
         os.chmod(fake_uname, 0o755)
@@ -1070,15 +1090,28 @@ class SmokeScriptTests(unittest.TestCase):
         self.assertNotIn('create ', log_file.read_text(encoding='utf-8'))
 
     def test_smoke_dnf_mirror_fails_when_network_none_reaches_mirror_and_still_cleans_up(self):
-        repomd_suffix = f'/core/al2023/core/guids/{AL2023_GUID}/x86_64/repodata/repomd.xml'
-        port, _ = self.start_mock_mirror({'/mirror/al2023' + repomd_suffix})
-        fake_bin, log_file = self.make_smoke_podman(image_exists=True, netnone_succeeds=True)
+        port, _ = self.start_mock_mirror(self.repomd_paths('al2023'))
+        fake_bin, log_file = self.make_smoke_podman(image_exists=True, netnone='reached')
         res = self.run_smoke(
             fake_bin=fake_bin,
             extra_env={'AL2023_MIRROR_BASE': f'http://127.0.0.1:{port}/mirror'},
         )
         self.assertNotEqual(res.returncode, 0)
-        self.assertIn('--network=none', res.stderr)
+        self.assertIn('Container with --network=none unexpectedly reached the local mirror', res.stderr)
+        self.assertNotIn('smoke test passed', res.stdout)
+        self.assertIn('rm --force --ignore --time 5 cid-al2023-123', log_file.read_text(encoding='utf-8'))
+
+    def test_smoke_dnf_mirror_fails_when_network_none_probe_fails_without_connection_error(self):
+        port, _ = self.start_mock_mirror(self.repomd_paths('al2023'))
+        fake_bin, log_file = self.make_smoke_podman(image_exists=True, netnone='other')
+        res = self.run_smoke(
+            fake_bin=fake_bin,
+            extra_env={'AL2023_MIRROR_BASE': f'http://127.0.0.1:{port}/mirror'},
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn('isolation probe failed without a connection error (status 125)', res.stderr)
+        self.assertIn('image not known', res.stderr)
+        self.assertNotIn('smoke test passed', res.stdout)
         self.assertIn('rm --force --ignore --time 5 cid-al2023-123', log_file.read_text(encoding='utf-8'))
 
     def test_smoke_dnf_mirror_rejects_invalid_args_before_podman(self):
@@ -1155,6 +1188,7 @@ class ReadmeTests(unittest.TestCase):
             expected_arm64_repo,
             'gpgcheck=1',
             'RPM-GPG-KEY-amazon-linux-2023',
+            '--setopt=m-al2023.skip_if_unavailable=False',
             '/toolchains/toolchains.md',
             'tests/smoke-systemd.sh',
             'tests/smoke-dnf-mirror.sh',
