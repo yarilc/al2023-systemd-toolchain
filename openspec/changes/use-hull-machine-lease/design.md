@@ -156,3 +156,17 @@ Operators who built the image in `podman-machine-default`:
 3. Run the printed `--hull-toolchain add`.
 
 The old image can then be removed from `podman-machine-default`, or that machine deleted when it has no other use. The mirror profile is unchanged and stays registered.
+
+## Verification record
+
+The checks ran on 2026-12-06 in a Claude Code session on Linux aarch64 `7.2.11-300.fc45.aarch64`, Python 3.11.2, npm absent from `PATH` and private workspace scratch storage. Independent Haiku subagents ran the suites and the Python 3.9 check, and each report was checked against its log.
+
+| Check | Result |
+| --- | --- |
+| `python3 -m unittest discover -s tests -v` with `AL2023_TOOLCHAIN_TEST_TMPDIR` and `HULL_REFERENCE_DIR=../hull-core`, branch `da8e21a` | 50 tests: 6 failures and 3 errors. |
+| Same suite on `main` (`c40200b`, exported) | 27 tests: the same 6 failures and 3 errors. These are the failures of the 2026-12-05 record: the build and mirror-only cases expect the `x86_64` profile on this aarch64 host, and the mirror smoke cases get HTTP 403 from the local mirror stub. The 23 new tests all pass, among them the 20 of `tests/test_machine_lease.py`, including the 4 cross-validation cases against `hull-core`'s `launcher/macos/machine.py`, and the 4 macOS cases of `tests/test_build_sh.py`. |
+| `python3 -m py_compile` of `tools/machine_lease.py` under Python 3.9.25, Rocky Linux 9 image `21dfb2320b56` (`rockylinux@sha256:6e04b867…`), and `--help` there | Passed. The file is identical to docgen-toolchain's copy (SHA-256 `7d79a13bfd42c0d55ff3f54323ee5274a436f3a560b482e2570ea41abf241da1`). |
+| `bash -n build.sh` | Passed. |
+| `pwsh -NoProfile -File tests/build_ps1_tests.ps1` | Unavailable in the session: no PowerShell, and the pinned PowerShell image of `hull-core` cannot be built (the PowerShell Gallery answered HTTP 502). The Windows lease and its 8 new cases run on the operator's hosts after closure. |
+| ShellCheck | Unavailable in the session: no `shellcheck` binary or image. |
+| `python3 -I ../hull-core/tools/legacy-names.py .`, `openspec validate use-hull-machine-lease --strict`, `git diff --check main` | Passed. |

@@ -16,7 +16,7 @@
   - make `--mirror-only` call no `podman` command.
 
   Verify with `bash -n build.sh`.
-- [ ] 2.2 Update `tests/test_build_sh.py` for the macOS flow:
+- [x] 2.2 Update `tests/test_build_sh.py` for the macOS flow:
   - the default `hull`;
   - `HULL_CORE_MACOS_MACHINE=dev`, with `--machine` taking precedence;
   - a stopped machine started and then stopped;
@@ -34,7 +34,7 @@
   - replace the "is stopped; start it" refusal with the lease.
 
   Verify that the script parses with Windows PowerShell 5.1 syntax only: no ternary, no null-coalescing and no pipeline-chain operators, checked with `grep`.
-- [ ] 3.2 Add to `tests/build_ps1_tests.ps1` a fake `podman.exe` backed by a state file, with the cases of design D6. Run `pwsh -NoProfile -File tests/build_ps1_tests.ps1` when PowerShell is available; otherwise record it in the verification record as unavailable in the session.
+- [x] 3.2 Add to `tests/build_ps1_tests.ps1` a fake `podman.exe` backed by a state file, with the cases of design D6. Run `pwsh -NoProfile -File tests/build_ps1_tests.ps1` when PowerShell is available; otherwise record it in the verification record as unavailable in the session.
 
 ## 4. README
 
@@ -49,7 +49,7 @@
 
 ## 5. Verification
 
-- [ ] 5.1 Run the following in the session, with private workspace scratch and npm absent from `PATH`, and compare each with `main` on the same host:
+- [x] 5.1 Run the following in the session, with private workspace scratch and npm absent from `PATH`, and compare each with `main` on the same host:
   - `AL2023_TOOLCHAIN_TEST_TMPDIR=<private dir> HULL_REFERENCE_DIR=../hull-core python3 -m unittest discover -s tests -v`;
   - `python3 -m py_compile tools/machine_lease.py` under Python 3.9 in the Rocky Linux 9 image;
   - `bash -n build.sh`;
