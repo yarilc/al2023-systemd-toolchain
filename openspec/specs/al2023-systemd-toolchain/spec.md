@@ -34,15 +34,15 @@ After build and ID inspection succeed, `build.sh` SHALL atomically write a schem
 
 #### Scenario: Build and generate the recipe
 - **WHEN** the image build and inspection succeed on Linux, standalone WSL2, macOS Podman Machine, or Windows Podman Machine
-- **THEN** `al2023-systemd-1.0.0.json` records the full `sha256:` ID and `registries: ["al2023"]`, `al2023-mirror-2023.12.20261120-<arch>.json` is an exact LF copy of `mirrors/al2023.<arch>.json` (in a `0700` dir on Unix), and no temporary files remain
+- **THEN** `al2023-systemd-1.0.0.json` records the full `sha256:` ID and `registries: ["al2023"]`, `al2023-mirror-2023.12.20261210-<arch>.json` is an exact LF copy of `mirrors/al2023.<arch>.json` (in a `0700` dir on Unix), and no temporary files remain
 
 #### Scenario: Custom mirror name, default flag, and mirror-only install
 - **WHEN** an operator passes `--mirror-name corporate-al2023 --mirror-default --mirror-only` (or PowerShell equivalents, optionally with `--arch aarch64` / `-Arch arm64`)
-- **THEN** `corporate-al2023-mirror-2023.12.20261120-<arch>.json` is written atomically (LF, UTF-8 without BOM) with `"name": "corporate-al2023"`, `"default": true`, `layout: "al2023-cdn"`, and the `blobstore` `artifact_bases` preserved without invoking Podman, while invalid mirror names fail before writing anything
+- **THEN** `corporate-al2023-mirror-2023.12.20261210-<arch>.json` is written atomically (LF, UTF-8 without BOM) with `"name": "corporate-al2023"`, `"default": true`, `layout: "al2023-cdn"`, and the `blobstore` `artifact_bases` preserved without invoking Podman, while invalid mirror names fail before writing anything
 
 #### Scenario: Select aarch64 mirror profile or reject unsupported architecture
 - **WHEN** an operator requests `--arch aarch64` or `--arch arm64` under `--mirror-only` (or requests an unsupported architecture like `--arch riscv64`, or requests a non-native `--arch` during a full image build)
-- **THEN** `--mirror-only` installs `al2023-mirror-2023.12.20261120-aarch64.json`, while unsupported or mismatched build architectures exit nonzero before building or writing anything
+- **THEN** `--mirror-only` installs `al2023-mirror-2023.12.20261210-aarch64.json`, while unsupported or mismatched build architectures exit nonzero before building or writing anything
 
 #### Scenario: Recipe directory inside the kit
 - **WHEN** an operator selects a recipe directory equal to or inside the kit directory
@@ -101,7 +101,7 @@ The recipe SHALL copy the local image into the shared toolchain library and veri
 
 #### Scenario: Operator configures DNF through the AL2023 split-CDN mirror
 - **WHEN** an operator reads the mirror section of the README
-- **THEN** it explains that `al2023-systemd` is image-only (`default: false`) so `al2023` must be activated via `--mirror-default` or `.hull-mirrors.json`, and provides verified split-CDN `dnf` `gpgcheck=1` commands targeting `http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/<arch>/` (`x86_64` and `aarch64`) with `RPM-GPG-KEY-amazon-linux-2023`
+- **THEN** it explains that `al2023-systemd` is image-only (`default: false`) so `al2023` must be activated via `--mirror-default` or `.hull-mirrors.json`, and provides verified split-CDN `dnf` `gpgcheck=1` commands targeting `http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/f88b55b6ebc773c7d9a39859d482b3c2514c6c6bc31e887270f05aee80e041e8/<arch>/` (`x86_64` and `aarch64`) with `RPM-GPG-KEY-amazon-linux-2023`
 
 ### Requirement: Verify systemd in a nested container
 The project SHALL provide an offline smoke test (`tests/smoke-systemd.sh`) that checks systemd as PID 1, observes a boot state of `running` or `degraded`, runs a transient unit and verifies its output in the journal. The test SHALL use the rootless session engine, remove the container it creates, and emit platform-neutral diagnostics that apply across native Linux, standalone WSL2, and Windows Podman Machine sessions.
@@ -115,15 +115,15 @@ The project SHALL provide an offline smoke test (`tests/smoke-systemd.sh`) that 
 - **THEN** the test exits nonzero, identifies the failed step with a platform-neutral diagnostic (pointing to `README.md` when the image is missing), and removes any test container it created
 
 ### Requirement: Publish a companion Amazon Linux 2023 RPM mirror profile
-The project SHALL ship `mirrors/al2023.x86_64.json` and `mirrors/al2023.aarch64.json`, each conforming to mirror schema 1 with `name: "al2023"`, `default: false`, and one `core` RPM upstream using `layout: "al2023-cdn"` locked to GUID `ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062` for `<arch>/` plus `artifact_bases` at `https://cdn.amazonlinux.com/al2023/blobstore/`. Neither SHALL declare LAN `addresses` or credentials.
+The project SHALL ship `mirrors/al2023.x86_64.json` and `mirrors/al2023.aarch64.json`, each conforming to mirror schema 1 with `name: "al2023"`, `default: false`, and one `core` RPM upstream using `layout: "al2023-cdn"` locked to GUID `f88b55b6ebc773c7d9a39859d482b3c2514c6c6bc31e887270f05aee80e041e8` for `<arch>/` plus `artifact_bases` at `https://cdn.amazonlinux.com/al2023/blobstore/`. Neither SHALL declare LAN `addresses` or credentials.
 
 #### Scenario: Inspect the bundled Amazon Linux 2023 mirror profile
 - **WHEN** an operator or test loads `mirrors/al2023.x86_64.json`
-- **THEN** it validates under sandbox mirror policy with `default: false`, `revision: "2023.12.20261120-x86_64"`, `layout: "al2023-cdn"`, the locked `2023.12.20261120` `x86_64` core URL matching `Containerfile`, and the `blobstore` artifact base
+- **THEN** it validates under sandbox mirror policy with `default: false`, `revision: "2023.12.20261210-x86_64"`, `layout: "al2023-cdn"`, the locked `2023.12.20261210` `x86_64` core URL matching `Containerfile`, and the `blobstore` artifact base
 
 #### Scenario: Inspect the bundled aarch64 Amazon Linux 2023 mirror profile
 - **WHEN** an operator or test loads `mirrors/al2023.aarch64.json`
-- **THEN** it validates under sandbox mirror policy with `default: false`, `revision: "2023.12.20261120-aarch64"`, `layout: "al2023-cdn"`, the locked `2023.12.20261120` `aarch64` core URL matching `Containerfile`, and the `blobstore` artifact base
+- **THEN** it validates under sandbox mirror policy with `default: false`, `revision: "2023.12.20261210-aarch64"`, `layout: "al2023-cdn"`, the locked `2023.12.20261210` `aarch64` core URL matching `Containerfile`, and the `blobstore` artifact base
 
 ### Requirement: Verify Amazon Linux 2023 DNF through the dependency mirror
 The project SHALL provide an LF-encoded mirror smoke test (`tests/smoke-dnf-mirror.sh`) for `mirror` or `provider` sessions with `al2023` active. It SHALL derive the split-CDN path from `mirrors/al2023.<arch>.json` (`x86_64` or `aarch64`), verify `repomd.xml` availability, install a package (default `tree`) inside a disposable `al2023-systemd` container using `dnf` with `gpgcheck=1` and `RPM-GPG-KEY-amazon-linux-2023`, verify `--network=none` isolation, and remove its containers on exit.

@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "name": "al2023",
-  "revision": "2023.12.20261120-aarch64",
+  "revision": "2023.12.20261210-aarch64",
   "default": false,
   "upstreams": [
     {
       "id": "core",
       "ecosystem": "rpm",
-      "base_url": "https://cdn.amazonlinux.com/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/aarch64/",
+      "base_url": "https://cdn.amazonlinux.com/al2023/core/guids/f88b55b6ebc773c7d9a39859d482b3c2514c6c6bc31e887270f05aee80e041e8/aarch64/",
       "layout": "al2023-cdn",
       "artifact_bases": [
         {"base_url": "https://cdn.amazonlinux.com/al2023/blobstore/"}

@@ -4,22 +4,22 @@ An Amazon Linux 2023 image (`localhost/al2023-systemd:1.0.0`) for end-to-end
 tests of systemd services in a sandbox session, paired with its companion
 Amazon Linux 2023 split-CDN RPM dependency mirror profile.
 
-The build starts from the pinned Amazon Linux 2023.12.20261120 base image on
+The build starts from the pinned Amazon Linux 2023.12.20261210 base image on
 public ECR, installs `systemd` from the matching locked Amazon Linux 2023
 repository, confines the build CA bundle to a Podman build secret, and
 configures `/sbin/init` as the default command.
 
 ## What this kit provides
 
-- `Containerfile` and `build.sh` / `build.ps1`: build native `localhost/al2023-systemd:1.0.0` (`x86_64` or `aarch64`) from the multi-arch Amazon Linux `2023.12.20261120` OCI index and generate the schema 2 image-only toolchain recipe `al2023-systemd-1.0.0.json` (`default: false`, `registries: ["al2023"]`) bound to the exact `sha256:` image ID.
-- `mirrors/al2023.x86_64.json` (`revision: "2023.12.20261120-x86_64"`) and `mirrors/al2023.aarch64.json` (`revision: "2023.12.20261120-aarch64"`): schema 1 public split-CDN RPM mirror profiles (`name: "al2023"`, `default: false`, `layout: "al2023-cdn"`) locked to the matching `2023.12.20261120` metadata GUID on `https://cdn.amazonlinux.com/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/<arch>/` and RPM blobs on `https://cdn.amazonlinux.com/al2023/blobstore/`, with no LAN exceptions or credentials.
+- `Containerfile` and `build.sh` / `build.ps1`: build native `localhost/al2023-systemd:1.0.0` (`x86_64` or `aarch64`) from the multi-arch Amazon Linux `2023.12.20261210` OCI index and generate the schema 2 image-only toolchain recipe `al2023-systemd-1.0.0.json` (`default: false`, `registries: ["al2023"]`) bound to the exact `sha256:` image ID.
+- `mirrors/al2023.x86_64.json` (`revision: "2023.12.20261210-x86_64"`) and `mirrors/al2023.aarch64.json` (`revision: "2023.12.20261210-aarch64"`): schema 1 public split-CDN RPM mirror profiles (`name: "al2023"`, `default: false`, `layout: "al2023-cdn"`) locked to the matching `2023.12.20261210` metadata GUID on `https://cdn.amazonlinux.com/al2023/core/guids/f88b55b6ebc773c7d9a39859d482b3c2514c6c6bc31e887270f05aee80e041e8/<arch>/` and RPM blobs on `https://cdn.amazonlinux.com/al2023/blobstore/`, with no LAN exceptions or credentials.
 
 ## Architecture status
 
 | Target Linux architecture | Base OCI image | Mirror profile | Status |
 | --- | --- | --- | --- |
-| `x86_64` (`amd64`) | Multi-arch `amazonlinux@sha256:5c38fd85...` | `mirrors/al2023.x86_64.json` | Reviewed and pinned (`2023.12.20261120-x86_64`) |
-| `aarch64` (`arm64`) | Multi-arch `amazonlinux@sha256:5c38fd85...` | `mirrors/al2023.aarch64.json` | Reviewed and pinned (`2023.12.20261120-aarch64`) |
+| `x86_64` (`amd64`) | Multi-arch `amazonlinux@sha256:5c38fd85...` | `mirrors/al2023.x86_64.json` | Reviewed and pinned (`2023.12.20261210-x86_64`) |
+| `aarch64` (`arm64`) | Multi-arch `amazonlinux@sha256:5c38fd85...` | `mirrors/al2023.aarch64.json` | Reviewed and pinned (`2023.12.20261210-aarch64`) |
 
 `build.sh` and `build.ps1` auto-detect the host architecture (normalizing `amd64`/`x64` to `x86_64` and `arm64` to `aarch64`) and accept `--arch` / `-Arch`. Full builds require the native architecture; `--mirror-only` / `-MirrorOnly` can install any reviewed architecture's mirror profile without Podman.
 
@@ -116,7 +116,7 @@ not a local `unix://` socket. It creates
 (override with `--recipe-dir DIR` outside the kit), builds
 `localhost/al2023-systemd:1.0.0`, inspects its exact image ID, and atomically
 writes both `al2023-systemd-1.0.0.json` and
-`al2023-mirror-2023.12.20261120-<arch>.json`. Useful options:
+`al2023-mirror-2023.12.20261210-<arch>.json`. Useful options:
 - `--arch x86_64|aarch64`: override architecture auto-detection (`amd64`/`x64` and `arm64` are normalized; full builds require matching host architecture);
 - `--machine NAME`: select the Podman Machine on macOS (default: `$HULL_CORE_MACOS_MACHINE` or `hull`, the wrappers' machine; macOS only);
 - `--recipe-dir DIR`: write into a private directory outside the kit;
@@ -136,7 +136,7 @@ it prints two separate registration blocks:
 cd /home/me/kits/al2023-systemd-toolchain && hull-core --hull-toolchain add /home/me/.config/al2023-systemd-toolchain/al2023-systemd-1.0.0.json
 
 # 2. Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):
-cd /home/me/kits/al2023-systemd-toolchain && hull-core --hull-mirror add /home/me/.config/al2023-systemd-toolchain/al2023-mirror-2023.12.20261120-x86_64.json
+cd /home/me/kits/al2023-systemd-toolchain && hull-core --hull-mirror add /home/me/.config/al2023-systemd-toolchain/al2023-mirror-2023.12.20261210-x86_64.json
 hull-core --hull-mirror verify al2023
 ```
 
@@ -206,7 +206,7 @@ podman machine list
 (starting it when it is stopped), runs
 `build.sh --arch <arch> --no-mirror --no-register-hint` inside the Podman
 Machine via `podman machine ssh` against the machine's rootless engine and CA
-bundle, leaves the lease (stopping `hull` when nothing else uses it), and then atomically writes `al2023-mirror-2023.12.20261120-<arch>.json`
+bundle, leaves the lease (stopping `hull` when nothing else uses it), and then atomically writes `al2023-mirror-2023.12.20261210-<arch>.json`
 (LF, UTF-8 without BOM) natively on Windows under
 `%LOCALAPPDATA%\al2023-systemd-toolchain`. Supported parameters: `-Arch`
 (`x86_64` or `aarch64`), `-Machine` (default `$env:HULL_CORE_WINDOWS_MACHINE`
@@ -226,7 +226,7 @@ hull-core --hull-toolchain add 'C:\Users\me\AppData\Local\al2023-systemd-toolcha
 
 # 2. Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):
 Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain'
-hull-core --hull-mirror add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-mirror-2023.12.20261120-x86_64.json'
+hull-core --hull-mirror add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-mirror-2023.12.20261210-x86_64.json'
 hull-core --hull-mirror verify 'al2023'
 ```
 
@@ -277,7 +277,7 @@ to `$HULL_CORE_MACOS_MACHINE` or `hull`) with `tools/machine_lease.py`,
 starting it when it is stopped, delegates the native `aarch64` build inside
 the machine automatically (with SELinux-safe CA staging), stops the machine
 again when no wrapper session uses it, writes `al2023-systemd-1.0.0.json` and
-`al2023-mirror-2023.12.20261120-aarch64.json` under
+`al2023-mirror-2023.12.20261210-aarch64.json` under
 `~/.config/al2023-systemd-toolchain` (mode `0700`), and prints the exact
 commands to run directly from your macOS terminal — no manual
 `podman machine ssh` is required. Run the printed `--hull-toolchain add`
@@ -339,11 +339,11 @@ halves under:
 
 - `x86_64`:
   ```text
-  http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/x86_64/
+  http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/f88b55b6ebc773c7d9a39859d482b3c2514c6c6bc31e887270f05aee80e041e8/x86_64/
   ```
 - `aarch64`:
   ```text
-  http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/aarch64/
+  http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/f88b55b6ebc773c7d9a39859d482b3c2514c6c6bc31e887270f05aee80e041e8/aarch64/
   ```
 
 **Explicit mirror activation.** Because `al2023-systemd` is an image-only
@@ -368,7 +368,7 @@ containers started with `--network=none` remain completely isolated from
 
 ```bash
 image=localhost/al2023-systemd:1.0.0
-repo='http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/ef51fd8bd6ba12e6085fa3ed2bb754469dd5ad019a41a149a7cf0d7741718062/x86_64/'
+repo='http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/f88b55b6ebc773c7d9a39859d482b3c2514c6c6bc31e887270f05aee80e041e8/x86_64/'
 target=$(podman run --detach --rm --pull=never --network=host \
     --entrypoint /bin/sh "$image" -c 'sleep 300')
 podman exec "$target" dnf -y --disablerepo='*' \
