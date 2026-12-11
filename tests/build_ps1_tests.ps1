@@ -301,7 +301,7 @@ case "$1 $2" in
 esac
 '@
 
-function New-MachineCase([string]$Work, [hashtable]$Machines) {
+function Initialize-MachineCase([string]$Work, [hashtable]$Machines) {
     $bin = Join-Path $Work 'bin'
     $state = Join-Path $Work 'state'
     [void][IO.Directory]::CreateDirectory($bin)
@@ -346,7 +346,7 @@ if ($onWindows) {
 } else {
     Invoke-TestCase 'Stopped hull machine is started for the build and stopped after' {
         param($work)
-        $case = New-MachineCase $work @{ hull = 'stopped' }
+        $case = Initialize-MachineCase $work @{ hull = 'stopped' }
         $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
         Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
         $verbs = Get-CallVerb $case
@@ -361,7 +361,7 @@ if ($onWindows) {
 
     Invoke-TestCase 'Foreign session file keeps the machine running' {
         param($work)
-        $case = New-MachineCase $work @{ hull = 'running' }
+        $case = Initialize-MachineCase $work @{ hull = 'running' }
         [void][IO.Directory]::CreateDirectory($case.Sessions)
         $held = New-Object IO.FileStream((Join-Path $case.Sessions 'wrapper.lock'), [IO.FileMode]::CreateNew,
             [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
@@ -379,7 +379,7 @@ if ($onWindows) {
 
     Invoke-TestCase 'Another running Podman machine is refused before the build' {
         param($work)
-        $case = New-MachineCase $work @{ hull = 'stopped'; 'podman-machine-default' = 'running' }
+        $case = Initialize-MachineCase $work @{ hull = 'stopped'; 'podman-machine-default' = 'running' }
         $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
         Confirm-Condition ($r.Code -ne 0) 'expected a refusal'
         Confirm-Condition ($r.Stderr.Contains('another Podman machine (podman-machine-default) is running')) ('refusal: ' + $r.Stderr)
@@ -392,7 +392,7 @@ if ($onWindows) {
 
     Invoke-TestCase 'Missing or rootful machine is refused before it starts' {
         param($work)
-        $case = New-MachineCase $work @{}
+        $case = Initialize-MachineCase $work @{}
         $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
         Confirm-Condition ($r.Code -ne 0) 'expected a refusal for a missing machine'
         Confirm-Condition ($r.Stderr.Contains('the Podman machine hull does not exist')) ('missing: ' + $r.Stderr)
@@ -407,7 +407,7 @@ if ($onWindows) {
 
     Invoke-TestCase '-Machine takes precedence over HULL_CORE_WINDOWS_MACHINE' {
         param($work)
-        $case = New-MachineCase $work @{ dev = 'stopped'; other = 'stopped' }
+        $case = Initialize-MachineCase $work @{ dev = 'stopped'; other = 'stopped' }
         $case.Env['HULL_CORE_WINDOWS_MACHINE'] = 'dev'
         $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
         Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
@@ -424,7 +424,7 @@ if ($onWindows) {
 
     Invoke-TestCase 'Failed build leaves the lease and stops the machine' {
         param($work)
-        $case = New-MachineCase $work @{ hull = 'stopped' }
+        $case = Initialize-MachineCase $work @{ hull = 'stopped' }
         $case.Env['FAKE_SSH_STATUS'] = '3'
         $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
         Confirm-Condition ($r.Code -ne 0) 'expected a failure'
@@ -436,7 +436,7 @@ if ($onWindows) {
 
     Invoke-TestCase 'A failed stop is a warning' {
         param($work)
-        $case = New-MachineCase $work @{ hull = 'stopped' }
+        $case = Initialize-MachineCase $work @{ hull = 'stopped' }
         [IO.File]::WriteAllText((Join-Path $case.State 'stop-fail'), '')
         $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
         Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
@@ -446,7 +446,7 @@ if ($onWindows) {
 
     Invoke-TestCase 'MirrorOnly makes no podman.exe call' {
         param($work)
-        $case = New-MachineCase $work @{ hull = 'stopped' }
+        $case = Initialize-MachineCase $work @{ hull = 'stopped' }
         $r = Invoke-BuildScript $buildScript ('-MirrorOnly -RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
         Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
         Confirm-Condition ((Get-MachineCall $case).Count -eq 0) 'called podman.exe'

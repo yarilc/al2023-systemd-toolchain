@@ -1,0 +1,1 @@
+{"name": "al2023-systemd-toolchain", "include": ["tools/machine_lease.py"], "smoke": ["tests/smoke-systemd.sh"]}
