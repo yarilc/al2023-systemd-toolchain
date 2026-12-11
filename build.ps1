@@ -461,6 +461,29 @@ function Write-AtomicFile([string]$Directory, [string]$FileName, [byte[]]$Bytes)
     return $target
 }
 
+
+function Write-RecipeReadOnly([string]$Path, [bool]$Enabled) {
+    # On Windows the recipe is published with the read-only attribute: the sandbox
+    # sees DrvFS files without it as group- and world-writable and refuses them.
+    $attributes = [IO.File]::GetAttributes($Path)
+    if ($Enabled) {
+        $attributes = $attributes -bor [IO.FileAttributes]::ReadOnly
+    } else {
+        $attributes = $attributes -band (-bnot [IO.FileAttributes]::ReadOnly)
+    }
+    [IO.File]::SetAttributes($Path, [IO.FileAttributes]$attributes)
+}
+
+function Restore-RecipeReadOnly([string]$Path, [bool]$WasReadOnly) {
+    # After a failed build, give a recipe left by an earlier build its attribute back.
+    if ($WasReadOnly -and [IO.File]::Exists($Path)) {
+        try { Write-RecipeReadOnly $Path $true } catch {
+            [Console]::Error.WriteLine('build.ps1: could not restore the read-only attribute on ' + $Path + ': ' +
+                $_.Exception.Message)
+        }
+    }
+}
+
 $kit = Get-FullPath $PSScriptRoot
 $machineKit = ConvertTo-MachinePath $kit
 if (-not $machineKit) {
@@ -622,11 +645,23 @@ if (-not $MirrorOnly.IsPresent) {
     # build.sh checks the engine (rootless, not root), trusts the machine's CA
     # bundle, builds, and writes al2023-systemd-1.0.0.json; this script then
     # writes the mirror profile natively on Windows and prints Windows paths.
+    # build.sh replaces the recipe from the machine, which a read-only Windows file
+    # would refuse: clear the attribute for the build and set it again afterwards.
+    $recipeWasReadOnly = $false
+    if ($onWindows -and [IO.File]::Exists($recipe)) {
+        $recipeWasReadOnly = (([IO.File]::GetAttributes($recipe) -band [IO.FileAttributes]::ReadOnly) -ne 0)
+        if ($recipeWasReadOnly) {
+            try { Write-RecipeReadOnly $recipe $false } catch {
+                Exit-Build ('cannot clear the read-only attribute on ' + $recipe + ': ' + $_.Exception.Message)
+            }
+        }
+    }
     $before = Get-WriteTime $recipe
     $command = 'bash ' + (ConvertTo-ShellWord ($machineKit + '/build.sh')) + ' --arch ' +
         (ConvertTo-ShellWord $selectedArch) + ' --recipe-dir ' +
         (ConvertTo-ShellWord $machineRecipeDir) + ' --no-mirror --no-register-hint'
     # Join the hull wrappers' machine lease for the build, and leave it on every exit.
+    $recipeBuilt = $false
     $script:Lease = $null
     try {
         Enter-HullMachineLease $Machine
@@ -644,8 +679,15 @@ if (-not $MirrorOnly.IsPresent) {
             Exit-Build ('the build in the Podman machine failed (' + $reason + '); the machine saw the kit as ' +
                 $machineKit + ' and the recipe directory as ' + $machineRecipeDir)
         }
+        $recipeBuilt = $true
     } finally {
         Exit-HullMachineLease
+        if (-not $recipeBuilt) { Restore-RecipeReadOnly $recipe $recipeWasReadOnly }
+    }
+    if ($onWindows) {
+        try { Write-RecipeReadOnly $recipe $true } catch {
+            Exit-Build ('cannot set the read-only attribute on ' + $recipe + ': ' + $_.Exception.Message)
+        }
     }
 }
 

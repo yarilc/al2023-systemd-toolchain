@@ -215,6 +215,8 @@ or `hull`),
 `al2023`), `-MirrorDefault`, `-MirrorOnly` (writes only the mirror profile on
 Windows without invoking Podman Machine), and `-NoRegisterHint`.
 
+On Windows the build sets the read-only attribute on each toolchain recipe it publishes, because the sandbox sees DrvFS files without it as group- and world-writable and refuses them; run the printed `--hull-toolchain add` command as is, without changing attributes or permissions. A rebuild replaces a read-only recipe and leaves the new one read-only; if the build fails, an existing recipe keeps its attribute.
+
 Run the exact commands printed by `.\build.ps1` with any sandbox wrapper (for
 example `hull-core` or `hull-jade`). For a kit cloned in
 `C:\Kits\al2023-systemd-toolchain` it prints two separate registration blocks:
