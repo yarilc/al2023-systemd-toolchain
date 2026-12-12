@@ -449,7 +449,7 @@ if ($onWindows) {
         $case = Initialize-MachineCase $work @{ hull = 'stopped' }
         $r = Invoke-BuildScript $buildScript ('-MirrorOnly -RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
         Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
-        Confirm-Condition ((Get-MachineCall $case).Count -eq 0) 'called podman.exe'
+        Confirm-Condition (@(Get-MachineCall $case).Count -eq 0) 'called podman.exe'
         Confirm-Condition (-not [IO.Directory]::Exists($case.Sessions)) 'created a lease'
     }
 }
