@@ -57,8 +57,8 @@ jobs:
       - name: PSScriptAnalyzer and PowerShell tests
         run: |
           set -Eeuo pipefail
-          pssa_version=1.24.0
-          pssa_sha256=e86c97d44bb1bc8a1de35e753b85ea1d938f6f9f881639a181507e079bca4556
+          pssa_version=1.25.0
+          pssa_sha256=14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60
           pssa_url="https://www.powershellgallery.com/api/v2/package/PSScriptAnalyzer/$pssa_version"
           mkdir -p "$RUNNER_TEMP/pssa"
           curl -fsSL --proto '=https' -o "$RUNNER_TEMP/pssa/pssa.nupkg" "$pssa_url"
