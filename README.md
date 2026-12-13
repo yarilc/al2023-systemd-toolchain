@@ -28,8 +28,8 @@ configures `/sbin/init` as the default command.
 An operator builds the image on the host and registers the generated recipe in
 the shared sandbox toolchain library, and optionally registers the companion
 mirror profile in the shared sandbox dependency mirror library. Every sandbox
-wrapper (`hull-core`, `hull-amber`, `hull-jade`,
-`hull-slate`, `hull-quartz`, or `hull-cobalt`) shares both
+wrapper (`hull-core`, `hull-amber`, `hull-cobalt`,
+`hull-jade`, `hull-opal`, `hull-quartz`, or `hull-slate`) shares both
 libraries. Neither `build.sh` nor `build.ps1` mutates those libraries: run the
 commands printed by the script as shown.
 
@@ -247,7 +247,7 @@ again.
 ### macOS (Apple Silicon Podman Machine)
 
 Use this workflow from a native macOS terminal (`zsh` or `bash`) on Apple
-Silicon (`arm64` / `aarch64`) with a `hull-ref-1+` managed sandbox command.
+Silicon (`arm64` / `aarch64`) with a managed sandbox command.
 
 Prerequisites:
 - the dedicated rootless `hull` Podman Machine that a hull wrapper's

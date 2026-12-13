@@ -1146,7 +1146,7 @@ class ReadmeTests(unittest.TestCase):
             'mirrors/al2023.aarch64.json',
             f'al2023-mirror-{AL2023_RELEASE}-x86_64.json',
             f'al2023-mirror-{AL2023_RELEASE}-aarch64.json',
-            'hull-ref-1+',
+            'hull-opal',
             '`hull`',
             'tools/machine_lease.py',
             'HULL_CORE_MACOS_MACHINE',
@@ -1199,11 +1199,10 @@ class ReadmeTests(unittest.TestCase):
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, text)
+        self.assertNotIn('hull-ref-', text)
         self.assertNotIn('cd ~ &&', text)
         self.assertNotIn('cd "$HOME" &&', text)
         # The wrappers' hull machine is the default; podman-machine-default is only named to be stopped.
-        self.assertNotIn('`hull-ref-1+` / `hull-ref-1+`', text)
-        self.assertNotIn('`hull-ref-1+` recommended', text)
         self.assertNotIn('or `podman-machine-default`', text)
         self.assertNotIn('default `podman-machine-default`', text)
 
