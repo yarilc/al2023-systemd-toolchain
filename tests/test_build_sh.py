@@ -14,6 +14,9 @@ import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+KIT = 'al2023-systemd-toolchain'
+VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+MAINTAINERS = '\n## Maintainers: working from a clone\n'
 BUILD_SH = ROOT / 'build.sh'
 CONTAINERFILE = ROOT / 'Containerfile'
 MIRROR_PROFILE = ROOT / 'mirrors/al2023.x86_64.json'
@@ -777,6 +780,25 @@ class BuildShTests(unittest.TestCase):
         self.assertIn(expected_cd + 'hull-core --hull-toolchain add', result.stdout)
         self.assertIn(expected_cd + 'hull-core --hull-mirror add', result.stdout)
 
+    def test_kit_in_home_without_tests_directory_is_refused(self):
+        work = self.require_trusted_work()
+        home = work / 'home'
+        home.mkdir(mode=0o700)
+        fake_bin, _, ca_file = make_fake_podman(work)
+        kit_copy = home / f'{KIT}-v{VERSION}'
+        (kit_copy / 'mirrors').mkdir(parents=True)
+        shutil.copy2(BUILD_SH, kit_copy / 'build.sh')
+        shutil.copy2(CONTAINERFILE, kit_copy / 'Containerfile')
+        shutil.copy2(MIRROR_PROFILE, kit_copy / 'mirrors/al2023.x86_64.json')
+        shutil.copy2(MIRROR_ARM64_PROFILE, kit_copy / 'mirrors/al2023.aarch64.json')
+
+        result = self.run_build('--ca-bundle', str(ca_file),
+                                script=kit_copy / 'build.sh', env=self.base_env(home, fake_bin))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'the kit has no tests directory ({kit_copy / "tests"}); move the kit into a subdirectory '
+                      'such as ~/kits/ and run the build again', result.stderr)
+        self.assertEqual(sorted(path.name for path in home.iterdir()), [kit_copy.name])
+
 
 class SandboxCrossValidationTests(unittest.TestCase):
     def test_installed_files_pass_sandbox_container_validation_and_split_cdn_routing(self):
@@ -1205,6 +1227,46 @@ class ReadmeTests(unittest.TestCase):
         # The wrappers' hull machine is the default; podman-machine-default is only named to be stopped.
         self.assertNotIn('or `podman-machine-default`', text)
         self.assertNotIn('default `podman-machine-default`', text)
+
+
+    def test_readme_installs_the_release_of_version(self):
+        text = (ROOT / 'README.md').read_text(encoding='utf-8')
+        operator, heading, maintainers = text.partition(MAINTAINERS)
+        self.assertTrue(heading, 'missing maintainer section')
+        for repo_only in ('git clone', 'git pull', 'tests/', 'tests\\', 'unittest', 'this checkout'):
+            with self.subTest(repo_only=repo_only):
+                self.assertNotIn(repo_only, operator)
+        self.assertIn(f'git clone https://github.com/yarilc/{KIT}.git', maintainers)
+        self.assertIn('git pull', maintainers)
+        download = f'https://github.com/yarilc/{KIT}/releases/download/v{VERSION}/'
+        attestation = f'--signer-workflow yarilc/{KIT}/.github/workflows/release.yml'
+        sections = {
+            '### Linux and WSL': (f'{download}{KIT}-v{VERSION}.tar.gz', f"grep ' {KIT}-v{VERSION}.tar.gz$' SHA256SUMS | sha256sum -c -",
+                                   f'tar -xzf {KIT}-v{VERSION}.tar.gz', f'cd ~/kits/{KIT}-v{VERSION}'),
+            '### Windows (Podman Machine)': (f'{download}{KIT}-v{VERSION}.zip', 'Get-FileHash', 'Unblock-File',
+                                             f'Expand-Archive -LiteralPath {KIT}-v{VERSION}.zip -DestinationPath C:\\Kits',
+                                             f'Set-Location -LiteralPath C:\\Kits\\{KIT}-v{VERSION}'),
+            '### macOS (Apple Silicon Podman Machine)': (f'{download}{KIT}-v{VERSION}.tar.gz',
+                                                         f"grep ' {KIT}-v{VERSION}.tar.gz$' SHA256SUMS | shasum -a 256 -c -",
+                                                         f'cd ~/kits/{KIT}-v{VERSION}'),
+        }
+        headings = list(sections)
+        for index, title in enumerate(headings):
+            start = operator.index(title + '\n')
+            end = operator.index('\n## ', start)
+            if index + 1 < len(headings):
+                end = min(end, operator.index(headings[index + 1] + '\n'))
+            section = operator[start:end]
+            for expected in ('#### Install from a release', f'{download}SHA256SUMS', 'gh attestation verify',
+                             attestation, *sections[title]):
+                with self.subTest(section=title, expected=expected):
+                    self.assertIn(expected, section)
+        for expected in (f'cd /home/me/kits/{KIT}-v{VERSION} && hull-core --hull-toolchain add',
+                         f"Set-Location -LiteralPath 'C:\\Kits\\{KIT}-v{VERSION}'",
+                         'does not prove where the archive came from', '## Upgrading and rolling back',
+                         'hull-core --hull-toolchain verify al2023-systemd'):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, operator)
 
 
 if __name__ == '__main__':

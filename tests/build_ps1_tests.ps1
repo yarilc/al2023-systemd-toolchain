@@ -205,6 +205,23 @@ Invoke-TestCase 'Kit cloned directly under home parent uses tests directory for 
     Confirm-Condition ($r.Stdout.Contains($expectedLoc)) ('expected tests register dir: ' + $r.Stdout)
 }
 
+Invoke-TestCase 'Kit placed directly under home without tests directory is refused before writing' {
+    param($work)
+    $fakeHome = Join-Path $work 'home'
+    $kitCopy = Join-Path $fakeHome 'al2023-systemd-toolchain-v1.0.0'
+    $mirrorsCopy = Join-Path $kitCopy 'mirrors'
+    [void][IO.Directory]::CreateDirectory($mirrorsCopy)
+    Copy-Item -LiteralPath $buildScript -Destination (Join-Path $kitCopy 'build.ps1')
+    Copy-Item -LiteralPath $mirrorFile -Destination (Join-Path $mirrorsCopy 'al2023.x86_64.json')
+    Copy-Item -LiteralPath $mirrorArm64File -Destination (Join-Path $mirrorsCopy 'al2023.aarch64.json')
+    $localAppData = Join-Path (Join-Path $fakeHome 'AppData') 'Local'
+    $r = Invoke-BuildScript (Join-Path $kitCopy 'build.ps1') '-Arch x86_64 -MirrorOnly' @{ LOCALAPPDATA = $localAppData }
+    Confirm-Condition ($r.Code -ne 0) 'expected refusal without a tests directory'
+    $expected = 'the kit has no tests directory (' + (Join-Path $kitCopy 'tests') + '); move the kit into a subdirectory such as C:\Kits\ and run the build again'
+    Confirm-Condition ($r.Stderr.Contains($expected)) ('missing relocation guidance: ' + $r.Stderr)
+    Confirm-Condition (-not (Test-Path -LiteralPath (Join-Path $localAppData 'al2023-systemd-toolchain'))) 'recipe directory written'
+}
+
 Invoke-TestCase 'Custom -MirrorName, -MirrorDefault, and -NoRegisterHint preserve al2023-cdn layout and artifact_bases' {
     param($work)
     $outDir = Join-Path $work 'custom-mirror'

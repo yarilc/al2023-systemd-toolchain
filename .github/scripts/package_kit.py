@@ -50,6 +50,7 @@ MARKDOWN_TOKEN = re.compile(
     re.DOTALL,
 )
 DEFAULT_EPOCH = 1700000000
+SEMVER = r'[0-9]+\.[0-9]+\.[0-9]+(?:[+-][A-Za-z0-9.-]+)?'
 
 
 class PackagingError(Exception):
@@ -107,6 +108,34 @@ def read_config(root):
             'exclude': string_list(data.get('exclude', []), 'exclude'),
             'smoke': smoke,
             'unit': string_list(data['unit'], 'unit') if 'unit' in data else None}
+
+
+def check_readme_release(root, name, version):
+    """Refuse a README whose release archive names or download paths are not VERSION.
+
+    A kit archive name is <name>-v<semver>.tar.gz or .zip, and a download path is
+    /<name>/releases/download/v<semver>/. The patterns require digits, so X.Y.Z
+    placeholders and other projects' releases do not match. The README must name
+    at least one archive of VERSION, so that it installs the release it ships in.
+    """
+    text = read_text_lf(root / 'README.md')
+    kit = re.escape(name)
+    archive = re.compile(rf'(?<![A-Za-z0-9_.-]){kit}-v({SEMVER})\.(?:tar\.gz|zip)(?![A-Za-z0-9_-])')
+    download = re.compile(rf'/{kit}/releases/download/v({SEMVER})/')
+    named = set()
+    stale = []
+    for pattern in (archive, download):
+        for match in pattern.finditer(text):
+            if match[1] == version:
+                named.add(pattern)
+            elif match[0] not in stale:
+                stale.append(match[0])
+    if stale:
+        raise PackagingError(f'README.md names another release than VERSION {version}: {", ".join(stale)}; '
+                             'update its release names and download paths')
+    if archive not in named:
+        raise PackagingError(f'README.md names no release archive of VERSION {version} '
+                             f'({name}-v{version}.tar.gz or .zip); document the installation from the release')
 
 
 def unit_tests(root, config):
@@ -452,6 +481,7 @@ def package_release(root, output_dir, *, tag=None, source_date_epoch=None, sourc
     if tag is not None:
         check_tag(root, tag)
     config = read_config(root)
+    check_readme_release(root, config['name'], version)
     files = collect_release_files(root, config)
     epoch_raw = source_date_epoch if source_date_epoch is not None else os.environ.get('SOURCE_DATE_EPOCH')
     try:
@@ -535,7 +565,7 @@ def check_smoke(root, tag):
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Validate and package toolchain kit release archives.')
     parser.add_argument('--root', default=str(Path(__file__).resolve().parents[2]), help='kit repository root')
-    parser.add_argument('--check-version', action='store_true', help='validate VERSION and release.json')
+    parser.add_argument('--check-version', action='store_true', help='validate VERSION, release.json and the release named in README.md')
     parser.add_argument('--check-tag', metavar='TAG',
                         help='validate that TAG equals v<VERSION> and CHANGELOG.md has a section for it')
     parser.add_argument('--check-smoke', metavar='TAG',
@@ -552,7 +582,9 @@ def main(argv=None):
     root = Path(args.root).resolve()
     try:
         if args.check_version:
-            print(f'{read_config(root)["name"]} {read_version(root)}')
+            name, version = read_config(root)['name'], read_version(root)
+            check_readme_release(root, name, version)
+            print(f'{name} {version}')
             return 0
         if args.unit_tests:
             print('\n'.join(unit_tests(root, read_config(root))))

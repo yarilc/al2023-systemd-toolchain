@@ -63,6 +63,16 @@ The printed `--hull-toolchain add` then starts and stops `hull` again on its
 own. If you close the terminal or console during a build, `hull` may stay
 running until the next wrapper session or build ends.
 
+### Releases
+
+Install the kit from its [GitHub Releases](https://github.com/yarilc/al2023-systemd-toolchain/releases), not from a clone: `main` can hold changes that no release has smoke-tested yet. Each release publishes the kit in two formats, `al2023-systemd-toolchain-vX.Y.Z.tar.gz` and `al2023-systemd-toolchain-vX.Y.Z.zip`, with `SHA256SUMS` and a build provenance attestation for each archive. The archive holds everything the operator steps below use; tests, planning files and CI configuration stay in the repository.
+
+The steps below install version `1.0.0`, the version of this README. Before you run the archive's files, verify both:
+- **Checksum:** detects a damaged or incomplete download.
+- **Attestation:** `gh attestation verify` checks, with the [GitHub CLI](https://cli.github.com/), that the archive was built by this repository's release workflow. If you cannot install the GitHub CLI, the checksum alone still detects a damaged download, but it does not prove where the archive came from.
+
+Each archive extracts into its own versioned directory, such as `al2023-systemd-toolchain-v1.0.0/`. Extract it under a kit directory such as `~/kits/` or `C:\Kits\`, never directly in your home directory: `build.sh` and `build.ps1` stop there and ask you to move the kit into a subdirectory.
+
 ### Linux and WSL
 
 Use this workflow on a native Linux host (`x86_64` or `aarch64`) or inside a
@@ -82,7 +92,7 @@ Prerequisites:
   standalone WSL2, ensure `[boot]` has `systemd=true` in `/etc/wsl.conf`); if
   the host is ineligible, session launch announces `systemd containers and
   explicit limits for nested containers are unavailable`;
-- on standalone WSL2, keep the kit checkout, recipe directory, and test
+- on standalone WSL2, keep the kit, recipe directory, and test
   workspaces on the native WSL2 Linux filesystem (`~/...`, `~/.config/...`)
   rather than under `/mnt/c` (`drvfs`) for Unix permissions, performance, and
   LF line endings;
@@ -97,15 +107,30 @@ Prerequisites:
   optional mirror verification (behind a TLS-intercepting proxy, trust the host
   CA bundle in `--hull-setup` and pass `--ca-bundle` if needed).
 
+#### Install from a release
+
+Download the release into `~/kits`, verify it and extract it:
+
+```bash
+mkdir -p ~/kits && cd ~/kits
+curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/al2023-systemd-toolchain-v1.0.0.tar.gz
+curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/SHA256SUMS
+grep ' al2023-systemd-toolchain-v1.0.0.tar.gz$' SHA256SUMS | sha256sum -c -
+gh attestation verify al2023-systemd-toolchain-v1.0.0.tar.gz --repo yarilc/al2023-systemd-toolchain \
+  --signer-workflow yarilc/al2023-systemd-toolchain/.github/workflows/release.yml
+tar -xzf al2023-systemd-toolchain-v1.0.0.tar.gz
+```
+
 On a network that re-signs TLS, `build.sh` trusts the host system CA bundle by
 default, or the bundle you pass with `--ca-bundle`. For every Linux build,
 `build.sh` stages a `0400` copy of the CA bundle inside a newly created private
 `0700` temporary directory (labeled `container_file_t:s0` on SELinux-enforcing
 hosts) and removes it immediately after `podman build`, so custom CA bundles
 under `$HOME` work on SELinux-enforcing hosts without modifying or relabeling
-your file:
+your file. Build from the extracted directory:
 
 ```bash
+cd ~/kits/al2023-systemd-toolchain-v1.0.0
 ./build.sh                                  # or: ./build.sh --ca-bundle /path/to/corporate-ca.pem
 ```
 
@@ -128,15 +153,15 @@ writes both `al2023-systemd-1.0.0.json` and
 - `--no-register-hint`: omit installed paths and registration commands.
 
 Run the exact commands printed by `./build.sh` with any sandbox wrapper in place
-of `hull-core`. For a kit cloned in `~/kits/al2023-systemd-toolchain`
+of `hull-core`. For the kit extracted in `~/kits/al2023-systemd-toolchain-v1.0.0`
 it prints two separate registration blocks:
 
 ```bash
 # 1. Register the Amazon Linux 2023 systemd image toolchain:
-cd /home/me/kits/al2023-systemd-toolchain && hull-core --hull-toolchain add /home/me/.config/al2023-systemd-toolchain/al2023-systemd-1.0.0.json
+cd /home/me/kits/al2023-systemd-toolchain-v1.0.0 && hull-core --hull-toolchain add /home/me/.config/al2023-systemd-toolchain/al2023-systemd-1.0.0.json
 
 # 2. Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):
-cd /home/me/kits/al2023-systemd-toolchain && hull-core --hull-mirror add /home/me/.config/al2023-systemd-toolchain/al2023-mirror-2023.12.20261210-x86_64.json
+cd /home/me/kits/al2023-systemd-toolchain-v1.0.0 && hull-core --hull-mirror add /home/me/.config/al2023-systemd-toolchain/al2023-mirror-2023.12.20261210-x86_64.json
 hull-core --hull-mirror verify al2023
 ```
 
@@ -144,8 +169,7 @@ Do not run these commands from `~`: both `--hull-toolchain add` and
 `--hull-mirror add` refuse files inside the directory they run from (or
 inside that directory's parent, when setup saved the worktree scope), and the
 output directory sits inside your home directory. The printed commands enter
-the kit directory instead, or the kit's `tests` directory when the kit sits
-directly in your home directory.
+the kit directory instead.
 
 Toolchain registration copies the exact image ID into the shared library and
 checks the Amazon Linux 2023 release and systemd offline. Sessions that already
@@ -182,7 +206,7 @@ Prerequisites:
   but `podman-machine-default` and any other machine must be stopped;
 - Windows PowerShell 5.1 or PowerShell 7 allowing local scripts (for example
   `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`);
-- this checkout and the recipe directory on a local Windows drive letter;
+- the kit and the recipe directory on a local Windows drive letter;
 - network access to public ECR and `cdn.amazonlinux.com` from the machine
   during the build and optional mirror verification.
 
@@ -195,9 +219,31 @@ podman machine set --import-native-ca
 podman machine start
 ```
 
-From PowerShell in this checkout on a local Windows drive, run `build.ps1`:
+#### Install from a release
+
+From PowerShell, download the release into `C:\Kits`, compare the archive with its `SHA256SUMS` line, verify its attestation and extract it:
 
 ```powershell
+New-Item -ItemType Directory -Force -Path C:\Kits | Out-Null
+Set-Location -LiteralPath C:\Kits
+Invoke-WebRequest -UseBasicParsing -OutFile al2023-systemd-toolchain-v1.0.0.zip -Uri https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/al2023-systemd-toolchain-v1.0.0.zip
+Invoke-WebRequest -UseBasicParsing -OutFile SHA256SUMS -Uri https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/SHA256SUMS
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath al2023-systemd-toolchain-v1.0.0.zip).Hash.ToLowerInvariant()
+if (-not (Get-Content -LiteralPath SHA256SUMS | Where-Object { $_ -eq "$hash  al2023-systemd-toolchain-v1.0.0.zip" })) { throw 'al2023-systemd-toolchain-v1.0.0.zip does not match SHA256SUMS' }
+gh attestation verify al2023-systemd-toolchain-v1.0.0.zip --repo yarilc/al2023-systemd-toolchain --signer-workflow yarilc/al2023-systemd-toolchain/.github/workflows/release.yml
+Expand-Archive -LiteralPath al2023-systemd-toolchain-v1.0.0.zip -DestinationPath C:\Kits
+```
+
+If you downloaded the archive with a browser instead, Windows marks the extracted scripts as downloaded from the internet and `RemoteSigned` refuses to run them. After verifying the archive, unblock them once:
+
+```powershell
+Get-ChildItem -LiteralPath C:\Kits\al2023-systemd-toolchain-v1.0.0 -Recurse | Unblock-File
+```
+
+Then, from PowerShell in the extracted directory, run `build.ps1`:
+
+```powershell
+Set-Location -LiteralPath C:\Kits\al2023-systemd-toolchain-v1.0.0
 podman machine list
 .\build.ps1
 ```
@@ -218,24 +264,23 @@ Windows without invoking Podman Machine), and `-NoRegisterHint`.
 On Windows the build sets the read-only attribute on each toolchain recipe it publishes, because the sandbox sees DrvFS files without it as group- and world-writable and refuses them; run the printed `--hull-toolchain add` command as is, without changing attributes or permissions. A rebuild replaces a read-only recipe and leaves the new one read-only; if the build fails, an existing recipe keeps its attribute.
 
 Run the exact commands printed by `.\build.ps1` with any sandbox wrapper (for
-example `hull-core` or `hull-jade`). For a kit cloned in
-`C:\Kits\al2023-systemd-toolchain` it prints two separate registration blocks:
+example `hull-core` or `hull-jade`). For the kit extracted in
+`C:\Kits\al2023-systemd-toolchain-v1.0.0` it prints two separate registration blocks:
 
 ```powershell
 # 1. Register the Amazon Linux 2023 systemd image toolchain:
-Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain'
+Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain-v1.0.0'
 hull-core --hull-toolchain add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-systemd-1.0.0.json'
 
 # 2. Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):
-Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain'
+Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain-v1.0.0'
 hull-core --hull-mirror add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-mirror-2023.12.20261210-x86_64.json'
 hull-core --hull-mirror verify 'al2023'
 ```
 
 Do not run them from your home folder, which contains `%LOCALAPPDATA%`: the
 wrappers refuse files inside the directory they run from. The printed commands
-enter the kit folder instead, or the kit's `tests` folder when the kit sits
-directly in your home folder.
+enter the kit folder instead.
 
 Listing, verifying, upgrading, and removing work the same way from PowerShell
 (`--hull-toolchain list`, `verify al2023-systemd`, `remove al2023-systemd`,
@@ -255,9 +300,9 @@ Prerequisites:
   supports nested systemd cgroup delegation; `hull` may be stopped, but
   `podman-machine-default` and any other machine must be stopped;
 - Python 3 on macOS (also required by the sandbox wrapper);
-- keep this checkout and `--recipe-dir` under a host path shared with the
+- keep the kit and `--recipe-dir` under a host path shared with the
   Podman Machine at the same absolute path (such as
-  `~/kits/al2023-systemd-toolchain` and the default
+  `~/kits/al2023-systemd-toolchain-v1.0.0` and the default
   `~/.config/al2023-systemd-toolchain`, or an explicitly shared `--volume`),
   outside every sandbox workspace;
 - network access to public ECR and `cdn.amazonlinux.com` from the Podman
@@ -265,11 +310,24 @@ Prerequisites:
   TLS-intercepting proxy, import your CA into the Podman Machine and enable
   host CA trust in `--hull-setup`, or pass `--ca-bundle` on a shared path).
 
-From a native macOS terminal:
+#### Install from a release
+
+From a native macOS terminal, download the release into `~/kits`, verify it and extract it (macOS uses `shasum -a 256` for the checksum):
 
 ```bash
-git clone https://github.com/yarilc/al2023-systemd-toolchain.git ~/kits/al2023-systemd-toolchain
-cd ~/kits/al2023-systemd-toolchain
+mkdir -p ~/kits && cd ~/kits
+curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/al2023-systemd-toolchain-v1.0.0.tar.gz
+curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/SHA256SUMS
+grep ' al2023-systemd-toolchain-v1.0.0.tar.gz$' SHA256SUMS | shasum -a 256 -c -
+gh attestation verify al2023-systemd-toolchain-v1.0.0.tar.gz --repo yarilc/al2023-systemd-toolchain \
+  --signer-workflow yarilc/al2023-systemd-toolchain/.github/workflows/release.yml
+tar -xzf al2023-systemd-toolchain-v1.0.0.tar.gz
+```
+
+Then build from the extracted directory:
+
+```bash
+cd ~/kits/al2023-systemd-toolchain-v1.0.0
 ./build.sh
 ```
 
@@ -293,28 +351,19 @@ are removed: rerun `--hull-install` / `--hull-setup`, then rerun
 
 ## Verify systemd in the session (offline)
 
-Start a sandbox session from this checkout (for example `hull-core`,
-`hull-amber`, or `hull-jade`), check the image reference under
-`al2023-systemd` in `/toolchains/toolchains.md`, and run the offline smoke
-test:
+Check the registered image from the host with any wrapper:
 
 ```bash
-# On the host (Linux, WSL2, or PowerShell), from this checkout:
-hull-core
-
-# Inside the sandbox session:
-grep -A8 '^## al2023-systemd' /toolchains/toolchains.md
-image=localhost/al2023-systemd:1.0.0
-bash tests/smoke-systemd.sh "$image"
+hull-core --hull-toolchain verify al2023-systemd
 ```
 
-You can also run the smoke test non-interactively with
-`hull-core -c 'bash tests/smoke-systemd.sh localhost/al2023-systemd:1.0.0'`.
+Then start a sandbox session from a project directory (for example with
+`hull-core`, `hull-amber`, or `hull-jade`) and check the image reference under
+`al2023-systemd` in `/toolchains/toolchains.md`:
 
-The offline smoke test starts the image with `--network=none` and its default
-command, verifies that systemd is PID 1, waits for `running` or `degraded`,
-checks that a transient unit becomes active and writes to the journal, and
-removes its container on exit.
+```bash
+grep -A8 '^## al2023-systemd' /toolchains/toolchains.md
+```
 
 For end-to-end service tests, start a disposable target without network access
 and wait for systemd to finish booting:
@@ -330,6 +379,20 @@ podman exec "$target" timeout 120 sh -c '
 # Run the service tests with podman exec "$target" ...
 podman stop "$target"
 ```
+
+## Upgrading and rolling back
+
+- **Upgrading:** install the new release next to the current one, as in your
+  platform's section, for example into `~/kits/al2023-systemd-toolchain-vX.Y.Z/` or
+  `C:\Kits\al2023-systemd-toolchain-vX.Y.Z\`. Run its `./build.sh` or `.\build.ps1` and the
+  printed commands: the new toolchain version replaces `al2023-systemd`, and a
+  new mirror profile revision replaces `al2023`. Close running sessions that
+  have a container engine before replacing an image toolchain. Keep the
+  previous directory until you no longer need to roll back, then delete it with
+  its archive.
+- **Rolling back:** register the previous version's recipe again. If you
+  removed its image from Podman, run the build again in the previous version's
+  directory, then its printed commands.
 
 ## Use DNF through the Amazon Linux 2023 split-CDN dependency mirror
 
@@ -389,7 +452,41 @@ unreachable mirror and reports only that the package is missing. You can use
 the same `dnf` flags inside a `Containerfile` built with
 `podman build --pull=never --network=host`.
 
-### Verify DNF through the mirror in a session
+## Maintainers: working from a clone
+
+Kit maintainers work from a clone of `main`, which can hold unreleased changes:
+
+```bash
+git clone https://github.com/yarilc/al2023-systemd-toolchain.git ~/kits/al2023-systemd-toolchain
+cd ~/kits/al2023-systemd-toolchain
+```
+
+Update the clone with `git pull`. Build and register from the clone as an operator does from a release. If the kit is cloned directly inside `~` (`~/al2023-systemd-toolchain`), the printed commands enter the kit's `tests` directory so that `add` passes the location check even with worktree scope enabled.
+
+### Session smoke tests
+
+Start a sandbox session from the clone and run the offline smoke test:
+
+```bash
+# On the host (Linux, WSL2, or PowerShell), from the clone:
+hull-core
+
+# Inside the sandbox session:
+grep -A8 '^## al2023-systemd' /toolchains/toolchains.md
+image=localhost/al2023-systemd:1.0.0
+bash tests/smoke-systemd.sh "$image"
+```
+
+You can also run the smoke test non-interactively with
+`hull-core -c 'bash tests/smoke-systemd.sh localhost/al2023-systemd:1.0.0'`.
+
+The offline smoke test starts the image with `--network=none` and its default
+command, verifies that systemd is PID 1, waits for `running` or `degraded`,
+checks that a transient unit becomes active and writes to the journal, and
+removes its container on exit.
+
+
+### DNF mirror smoke test
 
 With `localhost/al2023-systemd:1.0.0` registered and `al2023` active in a
 `mirror` or `provider` session, run the mirror smoke test (defaults to
@@ -410,7 +507,7 @@ image presence, probes the local mirror `repomd.xml`, installs the package with
 verifies `--network=none` cannot reach the mirror, and removes its containers
 on exit.
 
-## Host unit tests
+### Host unit tests
 
 Run the installer and schema test suites on the host (no network or live Podman
 build required):
@@ -430,22 +527,9 @@ build required):
   The machine lease cases of `tests/build_ps1_tests.ps1` need PowerShell 7 on
   Linux or macOS, where a script can stand in for `podman.exe`; on Windows
   they are skipped.
+### Releasing
 
-## Releases
-
-Each kit version is published as a GitHub Release of
-[`yarilc/al2023-systemd-toolchain`](https://github.com/yarilc/al2023-systemd-toolchain/releases) with a source
-archive in two formats (`al2023-systemd-toolchain-vX.Y.Z.tar.gz` and `.zip`), `SHA256SUMS` and
-a build provenance attestation for each file. Download the archive and
-`SHA256SUMS`, then verify them before use:
-
-```bash
-sha256sum -c --ignore-missing SHA256SUMS
-gh attestation verify al2023-systemd-toolchain-vX.Y.Z.tar.gz --repo yarilc/al2023-systemd-toolchain
-```
-
-The archive holds the files an operator needs to build and register the
-toolchain; tests, planning files and CI configuration stay in the repository.
+A release bumps `VERSION` and updates this README's release names, download paths and printed examples to the new version in the same commit: the release packaging refuses a README that names another version.
 
 Before a version is tagged, an operator runs the offline smoke tests
 (`tests/smoke-systemd.sh`) in Hull sessions on x86_64 and on aarch64 and records both runs in
