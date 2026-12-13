@@ -15,4 +15,4 @@
 ## 4. Verification
 - [x] 4.1 Validate OpenSpec change strictly (`openspec validate add-aarch64-selinux-and-macos-support --strict`).
 - [x] 4.2 Run `tests/test_build_sh.py` in `localhost/docgen:1.0.0` with `SANDBOX_CONTAINER_DIR=/sandbox`, run ShellCheck 0.11.0 on `build.sh`, `tests/smoke-systemd.sh`, and `tests/smoke-dnf-mirror.sh`, and run `git diff --check`.
-- [ ] 4.3 Follow-up after closure: run `tests/build_ps1_tests.ps1` on Windows PowerShell 5.1/7 and run live `./build.sh`, `tests/smoke-systemd.sh`, and `tests/smoke-dnf-mirror.sh` on a real Apple Silicon macOS Podman Machine (`Enforcing` SELinux).
+- [x] 4.3 Follow-up after closure: run `tests/build_ps1_tests.ps1` on Windows PowerShell 5.1/7 and run live `./build.sh`, `tests/smoke-systemd.sh`, and `tests/smoke-dnf-mirror.sh` on a real Apple Silicon macOS Podman Machine (`Enforcing` SELinux). (closed 2026-12-13: superseded by the v1.0.0 release smoke runs on macOS Apple Silicon and Windows 11 x86_64)
