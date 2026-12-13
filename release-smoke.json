@@ -13,8 +13,8 @@
     },
     {
       "arch": "aarch64",
-      "commit": "0fdd6ba6310e8f016c17f57cac028213b2f05685",
-      "date": "2026-12-12",
+      "commit": "5f06382f57e7588e34d2c1060c7cff26fd05fe9c",
+      "date": "2026-12-13",
       "operator": "yarilc",
       "host": "r2m6 (macOS Apple Silicon, Podman machine)",
       "tests": {
