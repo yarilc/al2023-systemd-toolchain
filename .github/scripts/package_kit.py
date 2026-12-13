@@ -31,6 +31,7 @@ NAME_RE = re.compile(r'[a-z][a-z0-9-]*')
 EXCLUDED_PREFIXES = ('tests/', 'openspec/', '.github/', 'tools/', '.claude/')
 EXCLUDED_FILES = ('.gitignore', '.gitattributes', 'release.json', 'release-smoke.json')
 REQUIRED_FILES = ('README.md', 'LICENSE', 'CHANGELOG.md', 'VERSION')
+BUILD_SCRIPTS = ('build.sh', 'build.ps1')
 SMOKE_RECORD = 'release-smoke.json'
 ARCHITECTURES = ('x86_64', 'aarch64')
 GITHUB_REMOTE = re.compile(r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^?#]+)')
@@ -253,6 +254,7 @@ def collect_release_files(root, config):
         if excluded and not (matches(rel, config['include']) and rel not in EXCLUDED_FILES):
             continue
         files.append(rel)
+    check_build_references(root, tracked, files)
     for required in REQUIRED_FILES:
         if required not in tracked_set or required not in files:
             raise PackagingError(f'missing release payload file: {required}')
@@ -264,6 +266,35 @@ def collect_release_files(root, config):
         if b'\0' not in raw and b'\r' in raw:
             raise PackagingError(f'CRLF line endings found in release file: {rel}')
     return sorted(files)
+
+
+def references(text, rel):
+    """Whether a build script text names the tracked file rel.
+
+    A reference is the path with / or \\ separators, or the last directory
+    component and the file name as quoted strings (Join-Path 'tools' 'x.py',
+    kit / 'tools'), or the file name after a separator.
+    """
+    if rel in text or rel.replace('/', '\\') in text:
+        return True
+    directory, _, name = rel.rpartition('/')
+    if not directory:
+        return False
+    parent = re.escape(directory.rsplit('/', 1)[-1])
+    quoted_dir = re.search(rf'[\'"]{parent}[\'"]', text)
+    named = re.search(rf'(?:[\'"]|[/\\]){re.escape(name)}[\'"]', text)
+    return bool(quoted_dir and named)
+
+
+def check_build_references(root, tracked, files):
+    """Refuse a payload that leaves out a tracked file the build scripts reference."""
+    payload = set(files)
+    scripts = [rel for rel in BUILD_SCRIPTS if rel in payload]
+    text = '\n'.join((root / rel).read_text(encoding='utf-8', errors='replace') for rel in scripts)
+    missing = [rel for rel in tracked if rel not in payload and rel not in EXCLUDED_FILES and references(text, rel)]
+    if missing:
+        raise PackagingError('build scripts reference files left out of the release payload '
+                             f'(keep them with release.json include): {", ".join(sorted(missing))}')
 
 
 class SourceLinks:
