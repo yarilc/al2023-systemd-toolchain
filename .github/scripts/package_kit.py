@@ -10,6 +10,7 @@ import argparse
 import gzip
 import hashlib
 import html
+import importlib.util
 import io
 import json
 import os
@@ -57,17 +58,36 @@ class PackagingError(Exception):
     """Raised when release metadata or archive inputs fail validation."""
 
 
+def load_privacy():
+    path = Path(__file__).with_name('privacy.py')
+    spec = importlib.util.spec_from_file_location('release_privacy', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+privacy = load_privacy()
+
+
+def enforce_privacy(check, *args):
+    try:
+        check(*args)
+    except privacy.PrivacyError as error:
+        raise PackagingError(f'publication privacy: {error}') from None
+
+
 def read_text_lf(path):
     """Read a required UTF-8 file and refuse missing files or CR bytes."""
+    location = privacy.safe_location(path.name)
     if not path.is_file():
-        raise PackagingError(f'missing required file: {path}')
+        raise PackagingError(f'missing required file: {location}')
     raw = path.read_bytes()
     if b'\r' in raw:
-        raise PackagingError(f'CRLF line endings found in {path}; use LF')
+        raise PackagingError(f'CRLF line endings found in {location}; use LF')
     try:
         return raw.decode('utf-8')
-    except UnicodeDecodeError as error:
-        raise PackagingError(f'invalid UTF-8 in {path}: {error}') from None
+    except UnicodeDecodeError:
+        raise PackagingError(f'invalid UTF-8 in {location}') from None
 
 
 def read_version(root):
@@ -185,6 +205,12 @@ def check_tag(root, tag):
     return version
 
 
+def build_release_notes(root, version):
+    notes = extract_changelog_section(root, version)
+    enforce_privacy(privacy.require_document, notes.encode('utf-8'), 'release-notes.md')
+    return notes
+
+
 def markdown_without_fences(markdown):
     """Mask fenced examples while retaining offsets into the original document."""
     lines = []
@@ -279,6 +305,8 @@ def collect_release_files(root, config):
             raise PackagingError(f'release.json: include {pattern!r} matches no tracked file')
     files = []
     for rel in tracked:
+        if privacy.repository_record(rel):
+            continue
         excluded = rel.startswith(EXCLUDED_PREFIXES) or rel in EXCLUDED_FILES or matches(rel, config['exclude'])
         if excluded and not (matches(rel, config['include']) and rel not in EXCLUDED_FILES):
             continue
@@ -288,6 +316,7 @@ def collect_release_files(root, config):
         if required not in tracked_set or required not in files:
             raise PackagingError(f'missing release payload file: {required}')
     for rel in files:
+        enforce_privacy(privacy.require_payload_path, rel)
         full = root / rel
         if full.is_symlink() or not full.is_file():
             raise PackagingError(f'release payload entry is not a regular file: {rel}')
@@ -320,10 +349,16 @@ def check_build_references(root, tracked, files):
     payload = set(files)
     scripts = [rel for rel in BUILD_SCRIPTS if rel in payload]
     text = '\n'.join((root / rel).read_text(encoding='utf-8', errors='replace') for rel in scripts)
+    forbidden = [rel for rel in tracked if privacy.repository_record(rel) and references(text, rel)]
+    if forbidden:
+        paths = ', '.join(map(privacy.safe_location, sorted(forbidden)))
+        raise PackagingError(f'build scripts reference forbidden repository records: {paths}. '
+                             'Separate the build input from the repository record.')
     missing = [rel for rel in tracked if rel not in payload and rel not in EXCLUDED_FILES and references(text, rel)]
     if missing:
+        paths = ', '.join(map(privacy.safe_location, sorted(missing)))
         raise PackagingError('build scripts reference files left out of the release payload '
-                             f'(keep them with release.json include): {", ".join(sorted(missing))}')
+                             f'(keep them with release.json include): {paths}')
 
 
 class SourceLinks:
@@ -369,6 +404,7 @@ def render_documentation(root, files, source_repository):
         if not document.endswith('.md'):
             continue
         markdown = read_text_lf(root / document)
+        enforce_privacy(privacy.require_document, markdown.encode('utf-8'), document)
         chunks = []
         cursor = 0
         for (start, end), destination, parts, target in local_links(document, markdown):
@@ -403,6 +439,7 @@ def _sha256_file(path):
 
 def check_archive_documents(archive, members, read, stem, files):
     """Validate path and heading targets against the members of this archive."""
+    enforce_privacy(privacy.check_archive_members, members, read, stem)
     prefix = stem + '/'
     if sorted(members) != [prefix + path for path in files]:
         raise PackagingError(f'{archive}: archive members differ from the release payload')
@@ -462,12 +499,21 @@ def write_archives(root, output_dir, stem, files, documents, epoch):
 
     with tarfile.open(tar_path, 'r:gz') as tar:
         def read_member(name):
-            with tar.extractfile(name) as item:
+            member = tar.getmember(name)
+            if not member.isfile():
+                raise OSError('Expected a regular tar member')
+            with tar.extractfile(member) as item:
                 return item.read()
 
         tar_documents = check_archive_documents(tar_path.name, tar.getnames(), read_member, stem, files)
     with zipfile.ZipFile(zip_path) as zf:
-        zip_documents = check_archive_documents(zip_path.name, zf.namelist(), zf.read, stem, files)
+        def read_member(name):
+            member = zf.getinfo(name)
+            if not stat.S_ISREG(member.external_attr >> 16):
+                raise OSError('Expected a regular ZIP member')
+            return zf.read(member)
+
+        zip_documents = check_archive_documents(zip_path.name, zf.namelist(), read_member, stem, files)
     if tar_documents != zip_documents:
         raise PackagingError('documentation differs between the tar and ZIP archives')
     return tar_path, zip_path
@@ -482,6 +528,7 @@ def package_release(root, output_dir, *, tag=None, source_date_epoch=None, sourc
         check_tag(root, tag)
     config = read_config(root)
     check_readme_release(root, config['name'], version)
+    build_release_notes(root, version)
     files = collect_release_files(root, config)
     epoch_raw = source_date_epoch if source_date_epoch is not None else os.environ.get('SOURCE_DATE_EPOCH')
     try:
@@ -542,7 +589,8 @@ def check_smoke(root, tag):
                 continue
             failed = [test for test in config['smoke'] if tests.get(test) != 'pass']
             if failed:
-                reasons.append(f'run at {commit[:12]} lacks a pass for {", ".join(failed)}')
+                tests_missing = ', '.join(map(privacy.safe_location, failed))
+                reasons.append(f'run at {commit[:12]} lacks a pass for {tests_missing}')
                 continue
             if subprocess.run(['git', 'merge-base', '--is-ancestor', commit, head], cwd=root,
                               capture_output=True).returncode != 0:
@@ -551,7 +599,8 @@ def check_smoke(root, tag):
             changed = [item for item in git_required(root, 'diff', '--name-only', '-z', commit, head).split('\0') if item]
             others = [item for item in changed if item != SMOKE_RECORD]
             if others:
-                reasons.append(f'run at {commit[:12]} predates changes to {", ".join(others[:5])}')
+                paths = ', '.join(map(privacy.safe_location, others[:5]))
+                reasons.append(f'run at {commit[:12]} predates changes to {paths}')
                 continue
             accepted[arch] = run
             break
@@ -595,7 +644,7 @@ def main(argv=None):
             return 0
         if args.check_smoke:
             for arch, run in check_smoke(root, args.check_smoke).items():
-                print(f'{arch}: confirmed at {run["commit"]} by {run["operator"]} on {run["date"]}')
+                print(f'{arch}: confirmed at {run["commit"]}')
             return 0
         if args.report_smoke:
             tag = f'v{read_version(root)}'
@@ -606,7 +655,7 @@ def main(argv=None):
                 print(f'note: {error}')
             return 0
         if args.extract_notes:
-            sys.stdout.write(extract_changelog_section(root, args.extract_notes))
+            sys.stdout.write(build_release_notes(root, args.extract_notes))
             return 0
         if args.output_dir:
             result = package_release(root, args.output_dir, tag=args.tag, source_repository=args.source_repository)

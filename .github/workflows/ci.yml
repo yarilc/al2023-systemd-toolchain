@@ -27,6 +27,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Check Git and documentation privacy
+        env:
+          HULL_PRIVACY_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 -I -B .github/scripts/privacy.py ci
+
       - name: Static checks and release metadata validation
         run: |
           set -Eeuo pipefail
