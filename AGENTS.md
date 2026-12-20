@@ -19,8 +19,9 @@ safe from cleanup.
   `hull-core` commit.
 - Shared agent memory lives in `hull-core/openspec/workspace-history/memory/`.
   Read its `README.md` when a session starts. Record there, through a
-  `hull-core` commit, what later sessions need and no repository records;
-  an agent's private memory only points to it.
+  `hull-core` commit, what later sessions need and no repository records.
+  Agents keep no harness-private memory. Keep every instruction and note
+  for agents in `AGENTS.md` or in the shared memory.
 - Pinned upstream inputs (agent CLIs, images, kit components, locked
   packages, GitHub Actions) change only to a release that the update
   admission policy admits: see "Updating pinned upstream inputs" in
