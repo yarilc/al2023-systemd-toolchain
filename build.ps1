@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds localhost/al2023-systemd:1.0.0 in the Podman machine's rootless engine
+Builds localhost/al2023-systemd:1.1.0 in the Podman machine's rootless engine
 and installs its sandbox toolchain recipe and companion Amazon Linux 2023
 split-CDN RPM mirror profile outside the kit (README.md, Operators: Windows
 (Podman Machine)).
@@ -8,7 +8,7 @@ split-CDN RPM mirror profile outside the kit (README.md, Operators: Windows
 .DESCRIPTION
 Runs the kit's build.sh inside the hull wrappers' Podman machine through
 podman machine ssh, as the machine's user, passing --no-mirror --no-register-hint so the image
-lands in the machine's rootless storage and al2023-systemd-1.0.0.json is
+lands in the machine's rootless storage and al2023-systemd-1.1.0.json is
 written to the Windows output directory. Once the build succeeds (or directly
 when -MirrorOnly is passed, without needing Podman), the script atomically
 writes the companion Amazon Linux 2023 RPM mirror profile on Windows (LF,
@@ -29,7 +29,7 @@ the wrappers: it refuses while another Podman machine runs, starts a stopped
 machine, and stops it on exit when no wrapper session or other tool holds it.
 
 .PARAMETER RecipeDir
-Where to write al2023-systemd-1.0.0.json and the mirror profile
+Where to write al2023-systemd-1.1.0.json and the mirror profile
 (default: %LOCALAPPDATA%\al2023-systemd-toolchain).
 
 .PARAMETER MirrorName
@@ -60,7 +60,7 @@ Set-StrictMode -Version 3
 $ErrorActionPreference = 'Stop'
 
 $Tool = 'al2023-systemd'
-$Version = '1.0.0'
+$Version = '1.1.0'
 $DefaultMirrorName = 'al2023'
 $MaxProfileBytes = 65536
 $Wrappers = 'hull-core, hull-amber, hull-jade, hull-slate, hull-quartz or hull-cobalt'
@@ -643,7 +643,7 @@ if (-not $MirrorOnly.IsPresent) {
         Exit-Build ("invalid -Machine name '" + $Machine + "': use letters, digits, '.', '_' and '-'")
     }
     # build.sh checks the engine (rootless, not root), trusts the machine's CA
-    # bundle, builds, and writes al2023-systemd-1.0.0.json; this script then
+    # bundle, builds, and writes al2023-systemd-1.1.0.json; this script then
     # writes the mirror profile natively on Windows and prints Windows paths.
     # build.sh replaces the recipe from the machine, which a read-only Windows file
     # would refuse: clear the attribute for the build and set it again afterwards.

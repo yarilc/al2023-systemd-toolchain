@@ -208,7 +208,7 @@ Invoke-TestCase 'Kit cloned directly under home parent uses tests directory for 
 Invoke-TestCase 'Kit placed directly under home without tests directory is refused before writing' {
     param($work)
     $fakeHome = Join-Path $work 'home'
-    $kitCopy = Join-Path $fakeHome 'al2023-systemd-toolchain-v1.0.0'
+    $kitCopy = Join-Path $fakeHome 'al2023-systemd-toolchain-v1.1.0'
     $mirrorsCopy = Join-Path $kitCopy 'mirrors'
     [void][IO.Directory]::CreateDirectory($mirrorsCopy)
     Copy-Item -LiteralPath $buildScript -Destination (Join-Path $kitCopy 'build.ps1')
@@ -312,7 +312,7 @@ case "$1 $2" in
         dir=$(printf '%s\n' "$4" | sed -n "s/.*--recipe-dir '\([^']*\)'.*/\1/p")
         mkdir -p "$dir"
         id=$(printf 'ab%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32)
-        printf '{"schema":2,"name":"al2023-systemd","version":"1.0.0","default":false,"images":[{"local":"sha256:%s","name":"localhost/al2023-systemd:1.0.0"}],"registries":["al2023"],"check":["true"],"notes":["n"]}\n' "$id" > "$dir/al2023-systemd-1.0.0.json" ;;
+        printf '{"schema":2,"name":"al2023-systemd","version":"1.1.0","default":false,"images":[{"local":"sha256:%s","name":"localhost/al2023-systemd:1.1.0"}],"registries":["al2023"],"check":["true"],"notes":["n"]}\n' "$id" > "$dir/al2023-systemd-1.1.0.json" ;;
     *)
         exit 1 ;;
 esac

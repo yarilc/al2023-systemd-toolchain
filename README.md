@@ -1,6 +1,6 @@
 # al2023-systemd-toolchain
 
-An Amazon Linux 2023 image (`localhost/al2023-systemd:1.0.0`) for end-to-end
+An Amazon Linux 2023 image (`localhost/al2023-systemd:1.1.0`) for end-to-end
 tests of systemd services in a sandbox session, paired with its companion
 Amazon Linux 2023 split-CDN RPM dependency mirror profile.
 
@@ -11,7 +11,7 @@ configures `/sbin/init` as the default command.
 
 ## What this kit provides
 
-- `Containerfile` and `build.sh` / `build.ps1`: build native `localhost/al2023-systemd:1.0.0` (`x86_64` or `aarch64`) from the multi-arch Amazon Linux `2023.12.20261219` OCI index and generate the schema 2 image-only toolchain recipe `al2023-systemd-1.0.0.json` (`default: false`, `registries: ["al2023"]`) bound to the exact `sha256:` image ID.
+- `Containerfile` and `build.sh` / `build.ps1`: build native `localhost/al2023-systemd:1.1.0` (`x86_64` or `aarch64`) from the multi-arch Amazon Linux `2023.12.20261219` OCI index and generate the schema 2 image-only toolchain recipe `al2023-systemd-1.1.0.json` (`default: false`, `registries: ["al2023"]`) bound to the exact `sha256:` image ID.
 - `mirrors/al2023.x86_64.json` (`revision: "2023.12.20261219-x86_64"`) and `mirrors/al2023.aarch64.json` (`revision: "2023.12.20261219-aarch64"`): schema 1 public split-CDN RPM mirror profiles (`name: "al2023"`, `default: false`, `layout: "al2023-cdn"`) locked to the matching `2023.12.20261219` metadata GUID on `https://cdn.amazonlinux.com/al2023/core/guids/1440aede52946ab4a3801f6faee38c3a0f7e631e4a475c437a9668e9dd2bda76/<arch>/` and RPM blobs on `https://cdn.amazonlinux.com/al2023/blobstore/`, with no LAN exceptions or credentials.
 
 ## Architecture status
@@ -67,11 +67,11 @@ running until the next wrapper session or build ends.
 
 Install the kit from its [GitHub Releases](https://github.com/yarilc/al2023-systemd-toolchain/releases), not from a clone: `main` can hold changes that no release has smoke-tested yet. Each release publishes the kit in two formats, `al2023-systemd-toolchain-vX.Y.Z.tar.gz` and `al2023-systemd-toolchain-vX.Y.Z.zip`, with `SHA256SUMS` and a build provenance attestation for each archive. The archive holds everything the operator steps below use; tests, planning files and CI configuration stay in the repository.
 
-The steps below install version `1.0.0`, the version of this README. Before you run the archive's files, verify both:
+The steps below install version `1.1.0`, the version of this README. Before you run the archive's files, verify both:
 - **Checksum:** detects a damaged or incomplete download.
 - **Attestation:** `gh attestation verify` checks, with the [GitHub CLI](https://cli.github.com/), that the archive was built by this repository's release workflow. If you cannot install the GitHub CLI, the checksum alone still detects a damaged download, but it does not prove where the archive came from.
 
-Each archive extracts into its own versioned directory, such as `al2023-systemd-toolchain-v1.0.0/`. Extract it under a kit directory such as `~/kits/` or `C:\Kits\`, never directly in your home directory: `build.sh` and `build.ps1` stop there and ask you to move the kit into a subdirectory.
+Each archive extracts into its own versioned directory, such as `al2023-systemd-toolchain-v1.1.0/`. Extract it under a kit directory such as `~/kits/` or `C:\Kits\`, never directly in your home directory: `build.sh` and `build.ps1` stop there and ask you to move the kit into a subdirectory.
 
 ### Linux and WSL
 
@@ -113,12 +113,12 @@ Download the release into `~/kits`, verify it and extract it:
 
 ```bash
 mkdir -p ~/kits && cd ~/kits
-curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/al2023-systemd-toolchain-v1.0.0.tar.gz
-curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/SHA256SUMS
-grep ' al2023-systemd-toolchain-v1.0.0.tar.gz$' SHA256SUMS | sha256sum -c -
-gh attestation verify al2023-systemd-toolchain-v1.0.0.tar.gz --repo yarilc/al2023-systemd-toolchain \
+curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.1.0/al2023-systemd-toolchain-v1.1.0.tar.gz
+curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.1.0/SHA256SUMS
+grep ' al2023-systemd-toolchain-v1.1.0.tar.gz$' SHA256SUMS | sha256sum -c -
+gh attestation verify al2023-systemd-toolchain-v1.1.0.tar.gz --repo yarilc/al2023-systemd-toolchain \
   --signer-workflow yarilc/al2023-systemd-toolchain/.github/workflows/release.yml
-tar -xzf al2023-systemd-toolchain-v1.0.0.tar.gz
+tar -xzf al2023-systemd-toolchain-v1.1.0.tar.gz
 ```
 
 On a network that re-signs TLS, `build.sh` trusts the host system CA bundle by
@@ -130,7 +130,7 @@ under `$HOME` work on SELinux-enforcing hosts without modifying or relabeling
 your file. Build from the extracted directory:
 
 ```bash
-cd ~/kits/al2023-systemd-toolchain-v1.0.0
+cd ~/kits/al2023-systemd-toolchain-v1.1.0
 ./build.sh                                  # or: ./build.sh --ca-bundle /path/to/corporate-ca.pem
 ```
 
@@ -139,8 +139,8 @@ cd ~/kits/al2023-systemd-toolchain-v1.0.0
 not a local `unix://` socket. It creates
 `${XDG_CONFIG_HOME:-~/.config}/al2023-systemd-toolchain` with mode `0700`
 (override with `--recipe-dir DIR` outside the kit), builds
-`localhost/al2023-systemd:1.0.0`, inspects its exact image ID, and atomically
-writes both `al2023-systemd-1.0.0.json` and
+`localhost/al2023-systemd:1.1.0`, inspects its exact image ID, and atomically
+writes both `al2023-systemd-1.1.0.json` and
 `al2023-mirror-2023.12.20261219-<arch>.json`. Useful options:
 - `--arch x86_64|aarch64`: override architecture auto-detection (`amd64`/`x64` and `arm64` are normalized; full builds require matching host architecture);
 - `--machine NAME`: select the Podman Machine on macOS (default: `$HULL_CORE_MACOS_MACHINE` or `hull`, the wrappers' machine; macOS only);
@@ -149,19 +149,19 @@ writes both `al2023-systemd-1.0.0.json` and
 - `--mirror-name NAME`: install the mirror profile under a custom name (default `al2023`);
 - `--mirror-default`: set `"default": true` on the installed mirror profile (default `false`);
 - `--mirror-only`: install or customize only the AL2023 mirror profile without running Podman or rebuilding the image;
-- `--no-mirror`: build and write only `al2023-systemd-1.0.0.json` (used by `build.ps1` inside Podman Machine);
+- `--no-mirror`: build and write only `al2023-systemd-1.1.0.json` (used by `build.ps1` inside Podman Machine);
 - `--no-register-hint`: omit installed paths and registration commands.
 
 Run the exact commands printed by `./build.sh` with any sandbox wrapper in place
-of `hull-core`. For the kit extracted in `~/kits/al2023-systemd-toolchain-v1.0.0`
+of `hull-core`. For the kit extracted in `~/kits/al2023-systemd-toolchain-v1.1.0`
 it prints two separate registration blocks:
 
 ```bash
 # 1. Register the Amazon Linux 2023 systemd image toolchain:
-cd /home/me/kits/al2023-systemd-toolchain-v1.0.0 && hull-core --hull-toolchain add /home/me/.config/al2023-systemd-toolchain/al2023-systemd-1.0.0.json
+cd /home/me/kits/al2023-systemd-toolchain-v1.1.0 && hull-core --hull-toolchain add /home/me/.config/al2023-systemd-toolchain/al2023-systemd-1.1.0.json
 
 # 2. Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):
-cd /home/me/kits/al2023-systemd-toolchain-v1.0.0 && hull-core --hull-mirror add /home/me/.config/al2023-systemd-toolchain/al2023-mirror-2023.12.20261219-x86_64.json
+cd /home/me/kits/al2023-systemd-toolchain-v1.1.0 && hull-core --hull-mirror add /home/me/.config/al2023-systemd-toolchain/al2023-mirror-2023.12.20261219-x86_64.json
 hull-core --hull-mirror verify al2023
 ```
 
@@ -226,24 +226,24 @@ From PowerShell, download the release into `C:\Kits`, compare the archive with i
 ```powershell
 New-Item -ItemType Directory -Force -Path C:\Kits | Out-Null
 Set-Location -LiteralPath C:\Kits
-Invoke-WebRequest -UseBasicParsing -OutFile al2023-systemd-toolchain-v1.0.0.zip -Uri https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/al2023-systemd-toolchain-v1.0.0.zip
-Invoke-WebRequest -UseBasicParsing -OutFile SHA256SUMS -Uri https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/SHA256SUMS
-$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath al2023-systemd-toolchain-v1.0.0.zip).Hash.ToLowerInvariant()
-if (-not (Get-Content -LiteralPath SHA256SUMS | Where-Object { $_ -eq "$hash  al2023-systemd-toolchain-v1.0.0.zip" })) { throw 'al2023-systemd-toolchain-v1.0.0.zip does not match SHA256SUMS' }
-gh attestation verify al2023-systemd-toolchain-v1.0.0.zip --repo yarilc/al2023-systemd-toolchain --signer-workflow yarilc/al2023-systemd-toolchain/.github/workflows/release.yml
-Expand-Archive -LiteralPath al2023-systemd-toolchain-v1.0.0.zip -DestinationPath C:\Kits
+Invoke-WebRequest -UseBasicParsing -OutFile al2023-systemd-toolchain-v1.1.0.zip -Uri https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.1.0/al2023-systemd-toolchain-v1.1.0.zip
+Invoke-WebRequest -UseBasicParsing -OutFile SHA256SUMS -Uri https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.1.0/SHA256SUMS
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath al2023-systemd-toolchain-v1.1.0.zip).Hash.ToLowerInvariant()
+if (-not (Get-Content -LiteralPath SHA256SUMS | Where-Object { $_ -eq "$hash  al2023-systemd-toolchain-v1.1.0.zip" })) { throw 'al2023-systemd-toolchain-v1.1.0.zip does not match SHA256SUMS' }
+gh attestation verify al2023-systemd-toolchain-v1.1.0.zip --repo yarilc/al2023-systemd-toolchain --signer-workflow yarilc/al2023-systemd-toolchain/.github/workflows/release.yml
+Expand-Archive -LiteralPath al2023-systemd-toolchain-v1.1.0.zip -DestinationPath C:\Kits
 ```
 
 If you downloaded the archive with a browser instead, Windows marks the extracted scripts as downloaded from the internet and `RemoteSigned` refuses to run them. After verifying the archive, unblock them once:
 
 ```powershell
-Get-ChildItem -LiteralPath C:\Kits\al2023-systemd-toolchain-v1.0.0 -Recurse | Unblock-File
+Get-ChildItem -LiteralPath C:\Kits\al2023-systemd-toolchain-v1.1.0 -Recurse | Unblock-File
 ```
 
 Then, from PowerShell in the extracted directory, run `build.ps1`:
 
 ```powershell
-Set-Location -LiteralPath C:\Kits\al2023-systemd-toolchain-v1.0.0
+Set-Location -LiteralPath C:\Kits\al2023-systemd-toolchain-v1.1.0
 podman machine list
 .\build.ps1
 ```
@@ -265,15 +265,15 @@ On Windows the build sets the read-only attribute on each toolchain recipe it pu
 
 Run the exact commands printed by `.\build.ps1` with any sandbox wrapper (for
 example `hull-core` or `hull-jade`). For the kit extracted in
-`C:\Kits\al2023-systemd-toolchain-v1.0.0` it prints two separate registration blocks:
+`C:\Kits\al2023-systemd-toolchain-v1.1.0` it prints two separate registration blocks:
 
 ```powershell
 # 1. Register the Amazon Linux 2023 systemd image toolchain:
-Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain-v1.0.0'
-hull-core --hull-toolchain add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-systemd-1.0.0.json'
+Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain-v1.1.0'
+hull-core --hull-toolchain add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-systemd-1.1.0.json'
 
 # 2. Optionally register and verify the Amazon Linux 2023 RPM mirror profile (for mirror or provider mode):
-Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain-v1.0.0'
+Set-Location -LiteralPath 'C:\Kits\al2023-systemd-toolchain-v1.1.0'
 hull-core --hull-mirror add 'C:\Users\me\AppData\Local\al2023-systemd-toolchain\al2023-mirror-2023.12.20261219-x86_64.json'
 hull-core --hull-mirror verify 'al2023'
 ```
@@ -302,7 +302,7 @@ Prerequisites:
 - Python 3 on macOS (also required by the sandbox wrapper);
 - keep the kit and `--recipe-dir` under a host path shared with the
   Podman Machine at the same absolute path (such as
-  `~/kits/al2023-systemd-toolchain-v1.0.0` and the default
+  `~/kits/al2023-systemd-toolchain-v1.1.0` and the default
   `~/.config/al2023-systemd-toolchain`, or an explicitly shared `--volume`),
   outside every sandbox workspace;
 - network access to public ECR and `cdn.amazonlinux.com` from the Podman
@@ -316,18 +316,18 @@ From a native macOS terminal, download the release into `~/kits`, verify it and 
 
 ```bash
 mkdir -p ~/kits && cd ~/kits
-curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/al2023-systemd-toolchain-v1.0.0.tar.gz
-curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.0.0/SHA256SUMS
-grep ' al2023-systemd-toolchain-v1.0.0.tar.gz$' SHA256SUMS | shasum -a 256 -c -
-gh attestation verify al2023-systemd-toolchain-v1.0.0.tar.gz --repo yarilc/al2023-systemd-toolchain \
+curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.1.0/al2023-systemd-toolchain-v1.1.0.tar.gz
+curl -fLO https://github.com/yarilc/al2023-systemd-toolchain/releases/download/v1.1.0/SHA256SUMS
+grep ' al2023-systemd-toolchain-v1.1.0.tar.gz$' SHA256SUMS | shasum -a 256 -c -
+gh attestation verify al2023-systemd-toolchain-v1.1.0.tar.gz --repo yarilc/al2023-systemd-toolchain \
   --signer-workflow yarilc/al2023-systemd-toolchain/.github/workflows/release.yml
-tar -xzf al2023-systemd-toolchain-v1.0.0.tar.gz
+tar -xzf al2023-systemd-toolchain-v1.1.0.tar.gz
 ```
 
 Then build from the extracted directory:
 
 ```bash
-cd ~/kits/al2023-systemd-toolchain-v1.0.0
+cd ~/kits/al2023-systemd-toolchain-v1.1.0
 ./build.sh
 ```
 
@@ -336,7 +336,7 @@ machine lease of the selected rootless Podman Machine (`--machine`, defaulting
 to `$HULL_CORE_MACOS_MACHINE` or `hull`) with `tools/machine_lease.py`,
 starting it when it is stopped, delegates the native `aarch64` build inside
 the machine automatically (with SELinux-safe CA staging), stops the machine
-again when no wrapper session uses it, writes `al2023-systemd-1.0.0.json` and
+again when no wrapper session uses it, writes `al2023-systemd-1.1.0.json` and
 `al2023-mirror-2023.12.20261219-aarch64.json` under
 `~/.config/al2023-systemd-toolchain` (mode `0700`), and prints the exact
 commands to run directly from your macOS terminal — no manual
@@ -369,7 +369,7 @@ For end-to-end service tests, start a disposable target without network access
 and wait for systemd to finish booting:
 
 ```bash
-image=localhost/al2023-systemd:1.0.0
+image=localhost/al2023-systemd:1.1.0
 target=$(podman run --detach --rm --pull=never --network=none --systemd=always "$image")
 podman exec "$target" timeout 120 sh -c '
     until systemctl is-system-running 2>/dev/null | grep -qxE "running|degraded"; do
@@ -432,7 +432,7 @@ containers started with `--network=none` remain completely isolated from
 `127.0.0.1:18081`:
 
 ```bash
-image=localhost/al2023-systemd:1.0.0
+image=localhost/al2023-systemd:1.1.0
 repo='http://127.0.0.1:18081/mirror/al2023/core/al2023/core/guids/1440aede52946ab4a3801f6faee38c3a0f7e631e4a475c437a9668e9dd2bda76/x86_64/'
 target=$(podman run --detach --rm --pull=never --network=host \
     --entrypoint /bin/sh "$image" -c 'sleep 300')
@@ -473,12 +473,12 @@ hull-core
 
 # Inside the sandbox session:
 grep -A8 '^## al2023-systemd' /toolchains/toolchains.md
-image=localhost/al2023-systemd:1.0.0
+image=localhost/al2023-systemd:1.1.0
 bash tests/smoke-systemd.sh "$image"
 ```
 
 You can also run the smoke test non-interactively with
-`hull-core -c 'bash tests/smoke-systemd.sh localhost/al2023-systemd:1.0.0'`.
+`hull-core -c 'bash tests/smoke-systemd.sh localhost/al2023-systemd:1.1.0'`.
 
 The offline smoke test starts the image with `--network=none` and its default
 command, verifies that systemd is PID 1, waits for `running` or `degraded`,
@@ -488,9 +488,9 @@ removes its container on exit.
 
 ### DNF mirror smoke test
 
-With `localhost/al2023-systemd:1.0.0` registered and `al2023` active in a
+With `localhost/al2023-systemd:1.1.0` registered and `al2023` active in a
 `mirror` or `provider` session, run the mirror smoke test (defaults to
-`localhost/al2023-systemd:1.0.0` and package `tree`; pass `[image] [package]`
+`localhost/al2023-systemd:1.1.0` and package `tree`; pass `[image] [package]`
 to override, or set `AL2023_MIRROR_PROFILE` when registered under a custom
 name):
 

@@ -7,11 +7,11 @@ Provides a reproducible dual-architecture (`x86_64` and `aarch64`) Amazon Linux 
 ## Requirements
 
 ### Requirement: Build an Amazon Linux 2023 systemd image
-`build.sh` (Linux, WSL2, macOS) and `build.ps1` (Windows) SHALL build `localhost/al2023-systemd:1.0.0` from the multi-arch AL2023 base with `--secret id=build-ca` and `/sbin/init`. On Linux, `build.sh` SHALL enforce local rootless Podman and stage the CA bundle (`0400`) in a private temporary directory labeled for SELinux when enabled. macOS and Windows builds SHALL delegate via `podman machine ssh`. Both SHALL accept `--arch`/`-Arch` and `--machine`/`-Machine`.
+`build.sh` (Linux, WSL2, macOS) and `build.ps1` (Windows) SHALL build `localhost/al2023-systemd:1.1.0` from the multi-arch AL2023 base with `--secret id=build-ca` and `/sbin/init`. On Linux, `build.sh` SHALL enforce local rootless Podman and stage the CA bundle (`0400`) in a private temporary directory labeled for SELinux when enabled. macOS and Windows builds SHALL delegate via `podman machine ssh`. Both SHALL accept `--arch`/`-Arch` and `--machine`/`-Machine`.
 
 #### Scenario: Build on native Linux or standalone WSL2
 - **WHEN** an operator runs `./build.sh` on a native Linux host (`x86_64` or `aarch64`) or standalone WSL2 distribution with local rootless Podman and access to public ECR and the Amazon Linux 2023 RPM repository (including behind a TLS-intercepting proxy trusted via the system CA bundle or `--ca-bundle`)
-- **THEN** the local rootless engine has `localhost/al2023-systemd:1.0.0` with Amazon Linux 2023 and systemd installed, `/sbin/init` as its default command, and no build CA bundle or `mirrors/` directory baked into the image
+- **THEN** the local rootless engine has `localhost/al2023-systemd:1.1.0` with Amazon Linux 2023 and systemd installed, `/sbin/init` as its default command, and no build CA bundle or `mirrors/` directory baked into the image
 
 #### Scenario: Stage build CA bundle safely for SELinux-enforcing builds
 - **WHEN** `./build.sh` builds on Linux with Podman reporting `SELinuxEnabled=true` (or `false`) and a system or custom `--ca-bundle`
@@ -27,14 +27,14 @@ Provides a reproducible dual-architecture (`x86_64` and `aarch64`) Amazon Linux 
 
 #### Scenario: Build on Windows Podman Machine
 - **WHEN** an operator invokes `.\build.ps1` in PowerShell from a local Windows drive with the dedicated rootless machine that a wrapper's setup created and access to public ECR and the Amazon Linux 2023 RPM repository
-- **THEN** `build.ps1` runs `build.sh --arch <arch> --no-mirror --no-register-hint` inside the selected machine (default `hull`) under the machine lease, using the machine's CA bundle, builds `localhost/al2023-systemd:1.0.0` in the machine's rootless engine, and writes both the recipe and the architecture-matched mirror profile to the Windows output directory
+- **THEN** `build.ps1` runs `build.sh --arch <arch> --no-mirror --no-register-hint` inside the selected machine (default `hull`) under the machine lease, using the machine's CA bundle, builds `localhost/al2023-systemd:1.1.0` in the machine's rootless engine, and writes both the recipe and the architecture-matched mirror profile to the Windows output directory
 
 ### Requirement: Generate a recipe for the built image
-After build and ID inspection succeed, `build.sh` SHALL atomically write a schema 2 recipe (`al2023-systemd`, `default: false`, `registries: ["al2023"]`, notes under 300 chars citing `--hull-mirror add <file>`) binding the `sha256:` ID to `localhost/al2023-systemd:1.0.0`, plus the architecture-matched mirror profile (unless `--no-mirror`) in a `0700` `trusted()` dir outside the kit. `--mirror-only`/`-MirrorOnly` SHALL install only the mirror profile without Podman.
+After build and ID inspection succeed, `build.sh` SHALL atomically write a schema 2 recipe (`al2023-systemd`, `default: false`, `registries: ["al2023"]`, notes under 300 chars citing `--hull-mirror add <file>`) binding the `sha256:` ID to `localhost/al2023-systemd:1.1.0`, plus the architecture-matched mirror profile (unless `--no-mirror`) in a `0700` `trusted()` dir outside the kit. `--mirror-only`/`-MirrorOnly` SHALL install only the mirror profile without Podman.
 
 #### Scenario: Build and generate the recipe
 - **WHEN** the image build and inspection succeed on Linux, standalone WSL2, macOS Podman Machine, or Windows Podman Machine
-- **THEN** `al2023-systemd-1.0.0.json` records the full `sha256:` ID and `registries: ["al2023"]`, `al2023-mirror-2023.12.20261219-<arch>.json` is an exact LF copy of `mirrors/al2023.<arch>.json` (in a `0700` dir on Unix), and no temporary files remain
+- **THEN** `al2023-systemd-1.1.0.json` records the full `sha256:` ID and `registries: ["al2023"]`, `al2023-mirror-2023.12.20261219-<arch>.json` is an exact LF copy of `mirrors/al2023.<arch>.json` (in a `0700` dir on Unix), and no temporary files remain
 
 #### Scenario: Custom mirror name, default flag, and mirror-only install
 - **WHEN** an operator passes `--mirror-name corporate-al2023 --mirror-default --mirror-only` (or PowerShell equivalents, optionally with `--arch aarch64` / `-Arch arm64`)
@@ -129,7 +129,7 @@ The project SHALL ship `mirrors/al2023.x86_64.json` and `mirrors/al2023.aarch64.
 The project SHALL provide an LF-encoded mirror smoke test (`tests/smoke-dnf-mirror.sh`) for `mirror` or `provider` sessions with `al2023` active. It SHALL derive the split-CDN path from `mirrors/al2023.<arch>.json` (`x86_64` or `aarch64`), verify `repomd.xml` availability, install a package (default `tree`) inside a disposable `al2023-systemd` container using `dnf` with `gpgcheck=1` and `RPM-GPG-KEY-amazon-linux-2023`, verify `--network=none` isolation, and remove its containers on exit.
 
 #### Scenario: Mirror DNF smoke test installs a signed RPM through the split CDN
-- **WHEN** a developer runs `bash tests/smoke-dnf-mirror.sh [image] [package]` on `x86_64` or `aarch64` in a `mirror` or `provider` session with `localhost/al2023-systemd:1.0.0` and an active `al2023` mirror profile
+- **WHEN** a developer runs `bash tests/smoke-dnf-mirror.sh [image] [package]` on `x86_64` or `aarch64` in a `mirror` or `provider` session with `localhost/al2023-systemd:1.1.0` and an active `al2023` mirror profile
 - **THEN** it verifies the architecture-matched split-CDN `repomd.xml` on `127.0.0.1:18081`, installs the package with `gpgcheck=1`, `RPM-GPG-KEY-amazon-linux-2023` and `skip_if_unavailable=False`, confirms `--network=none` isolation, exits `0`, and removes its containers
 
 #### Scenario: Mirror DNF smoke test reports missing image or inactive mirror
