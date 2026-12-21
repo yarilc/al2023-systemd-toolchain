@@ -36,7 +36,7 @@
 set -Eeuo pipefail
 
 TOOL='al2023-systemd'
-VERSION='1.0.0'
+VERSION='1.1.0'
 IMAGE="localhost/$TOOL:$VERSION"
 CA_CANDIDATES=(/etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt)
 CONTAINER_FILE_TYPE='container_file_t'

@@ -3,7 +3,7 @@
 # sandbox dependency mirror (mirror or provider mode with the al2023 profile active).
 #
 # Usage: bash tests/smoke-dnf-mirror.sh [image] [package]
-#   image:   local AL2023 image ref (default: localhost/al2023-systemd:1.0.0)
+#   image:   local AL2023 image ref (default: localhost/al2023-systemd:1.1.0)
 #   package: RPM package to install with gpgcheck=1 (default: tree)
 #
 # Optional environment overrides:
@@ -16,7 +16,7 @@ fail() {
     exit 1
 }
 
-image='localhost/al2023-systemd:1.0.0'
+image='localhost/al2023-systemd:1.1.0'
 pkg='tree'
 case $# in
     0) ;;
@@ -86,7 +86,7 @@ rootless=$(timeout 15 podman info --format '{{.Host.Security.Rootless}}') \
 [[ "$rootless" == true ]] || fail 'Run this test in a sandbox session with a rootless Podman engine.'
 
 if ! timeout 15 podman image exists "$image"; then
-    fail "Image $image is unavailable in this session. Build and register al2023-systemd-1.0.0.json with --hull-toolchain add on the host (see README.md)."
+    fail "Image $image is unavailable in this session. Build and register al2023-systemd-1.1.0.json with --hull-toolchain add on the host (see README.md)."
 fi
 
 if ! probe_err=$(python3 -I - "$repomd_url" <<'PY' 2>&1

@@ -240,22 +240,22 @@ class BuildShTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         out_dir = home / '.config/al2023-systemd-toolchain'
-        recipe_out = out_dir / 'al2023-systemd-1.0.0.json'
+        recipe_out = out_dir / 'al2023-systemd-1.1.0.json'
         mirror_out = out_dir / f'al2023-mirror-{AL2023_RELEASE}-x86_64.json'
         self.assertTrue(out_dir.is_dir())
         self.assertEqual(stat.S_IMODE(out_dir.stat().st_mode), 0o700)
         self.assertEqual(mirror_out.read_bytes(), MIRROR_PROFILE.read_bytes())
         self.assertEqual(
             sorted(p.name for p in out_dir.iterdir()),
-            [f'al2023-mirror-{AL2023_RELEASE}-x86_64.json', 'al2023-systemd-1.0.0.json'],
+            [f'al2023-mirror-{AL2023_RELEASE}-x86_64.json', 'al2023-systemd-1.1.0.json'],
         )
 
         recipe = json.loads(recipe_out.read_text(encoding='utf-8'))
         self.assertEqual(recipe['schema'], 2)
         self.assertEqual(recipe['name'], 'al2023-systemd')
-        self.assertEqual(recipe['version'], '1.0.0')
+        self.assertEqual(recipe['version'], '1.1.0')
         self.assertIs(recipe['default'], False)
-        self.assertEqual(recipe['images'], [{'local': SAMPLE_IMAGE_ID, 'name': 'localhost/al2023-systemd:1.0.0'}])
+        self.assertEqual(recipe['images'], [{'local': SAMPLE_IMAGE_ID, 'name': 'localhost/al2023-systemd:1.1.0'}])
         self.assertEqual(recipe['registries'], ['al2023'])
         self.assertTrue(all(0 < len(note) <= 300 for note in recipe['notes']))
         self.assertTrue(any('--hull-mirror add <file>' in note for note in recipe['notes']))
@@ -264,7 +264,7 @@ class BuildShTests(unittest.TestCase):
         self.assertNotIn(f'--secret id=build-ca,src={ca_file}', calls)
         self.assertIn('--secret id=build-ca,src=', calls)
         self.assertIn('/build-ca.pem', calls)
-        self.assertIn('--tag localhost/al2023-systemd:1.0.0', calls)
+        self.assertIn('--tag localhost/al2023-systemd:1.1.0', calls)
 
         secret_info = json.loads((work / 'secret-check.json').read_text(encoding='utf-8'))
         self.assertEqual(secret_info['bytes'], ca_file.read_text(encoding='utf-8'))
@@ -387,8 +387,8 @@ class BuildShTests(unittest.TestCase):
         state.write_text(json.dumps({'machines': machines}), encoding='utf-8')
         log = work / 'mac-podman.log'
         recipe = json.dumps({
-            'schema': 2, 'name': 'al2023-systemd', 'version': '1.0.0', 'default': False,
-            'images': [{'local': SAMPLE_IMAGE_ID, 'name': 'localhost/al2023-systemd:1.0.0'}],
+            'schema': 2, 'name': 'al2023-systemd', 'version': '1.1.0', 'default': False,
+            'images': [{'local': SAMPLE_IMAGE_ID, 'name': 'localhost/al2023-systemd:1.1.0'}],
             'registries': ['al2023'], 'check': ['true'], 'notes': ['n'],
         })
         fake_podman = fake_bin / 'podman'
@@ -423,7 +423,7 @@ class BuildShTests(unittest.TestCase):
             '    words = shlex.split(args[3])\n'
             '    out = words[words.index("--recipe-dir") + 1]\n'
             '    os.makedirs(out, exist_ok=True)\n'
-            '    open(os.path.join(out, "al2023-systemd-1.0.0.json"), "w").write(RECIPE + "\\n")\n'
+            '    open(os.path.join(out, "al2023-systemd-1.1.0.json"), "w").write(RECIPE + "\\n")\n'
             'else:\n'
             '    sys.exit(99)\n',
             encoding='utf-8',
@@ -453,7 +453,7 @@ class BuildShTests(unittest.TestCase):
             (out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json').read_bytes(),
             MIRROR_ARM64_PROFILE.read_bytes(),
         )
-        self.assertIn('--hull-toolchain add ' + str(out_dir / 'al2023-systemd-1.0.0.json'), res.stdout)
+        self.assertIn('--hull-toolchain add ' + str(out_dir / 'al2023-systemd-1.1.0.json'), res.stdout)
         self.assertIn('--hull-mirror add ' + str(out_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json'), res.stdout)
         sessions = home / '.local/state/hull/machines/hull/sessions'
         self.assertEqual(list(sessions.glob('*.lock')), [])
@@ -545,7 +545,7 @@ class BuildShTests(unittest.TestCase):
             env=self.base_env(work, fake_bin),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([p.name for p in out_dir.iterdir()], ['al2023-systemd-1.0.0.json'])
+        self.assertEqual([p.name for p in out_dir.iterdir()], ['al2023-systemd-1.1.0.json'])
         self.assertNotIn('--hull-toolchain add', result.stdout)
         self.assertNotIn('--hull-mirror add', result.stdout)
 
@@ -579,12 +579,12 @@ class BuildShTests(unittest.TestCase):
         fake_bin, _, ca_file = make_fake_podman(work)
         out_dir = work / 'out'
         out_dir.mkdir(mode=0o700)
-        for name in ('al2023-systemd-1.0.0.json', f'al2023-mirror-{AL2023_RELEASE}-x86_64.json'):
+        for name in ('al2023-systemd-1.1.0.json', f'al2023-mirror-{AL2023_RELEASE}-x86_64.json'):
             (out_dir / name).write_text('{"stale": true}\n', encoding='utf-8')
         result = self.run_build('--recipe-dir', str(out_dir), '--ca-bundle', str(ca_file),
                                 env=self.base_env(work, fake_bin))
         self.assertEqual(result.returncode, 0, result.stderr)
-        recipe = json.loads((out_dir / 'al2023-systemd-1.0.0.json').read_text(encoding='utf-8'))
+        recipe = json.loads((out_dir / 'al2023-systemd-1.1.0.json').read_text(encoding='utf-8'))
         self.assertEqual(recipe['name'], 'al2023-systemd')
         self.assertEqual((out_dir / f'al2023-mirror-{AL2023_RELEASE}-x86_64.json').read_bytes(),
                          MIRROR_PROFILE.read_bytes())
@@ -706,7 +706,7 @@ class BuildShTests(unittest.TestCase):
         res_unix = self.run_build('--recipe-dir', str(out_dir), '--ca-bundle', str(ca_ok),
                                   '--no-register-hint', env=env_unix)
         self.assertEqual(res_unix.returncode, 0, res_unix.stderr)
-        self.assertTrue((out_dir / 'al2023-systemd-1.0.0.json').is_file())
+        self.assertTrue((out_dir / 'al2023-systemd-1.1.0.json').is_file())
 
     def test_build_or_inspect_failure_publishes_nothing(self):
         work = self.require_trusted_work()
@@ -864,7 +864,7 @@ class SandboxCrossValidationTests(unittest.TestCase):
             self.assertEqual(custom_res.returncode, 0, custom_res.stderr)
 
             out_dir = home / '.config/al2023-systemd-toolchain'
-            recipe_out = out_dir / 'al2023-systemd-1.0.0.json'
+            recipe_out = out_dir / 'al2023-systemd-1.1.0.json'
             mirror_out = out_dir / f'al2023-mirror-{AL2023_RELEASE}-x86_64.json'
             arm_mirror_out = out_dir / f'al2023-arm64-mirror-{AL2023_RELEASE}-aarch64.json'
             custom_mirror_out = out_dir / f'corporate-al2023-mirror-{AL2023_RELEASE}-x86_64.json'
@@ -900,7 +900,7 @@ import mirror_settings
 toolchains.check_recipe_location(recipe_path, os.environ)
 recipe = toolchains.load_recipe(recipe_path)
 assert recipe['name'] == 'al2023-systemd'
-assert recipe['version'] == '1.0.0'
+assert recipe['version'] == '1.1.0'
 assert recipe['default'] is False
 assert recipe['registries'] == ['al2023']
 
@@ -1022,7 +1022,7 @@ class SmokeScriptTests(unittest.TestCase):
             '[Failed to connect to 127.0.0.1:18081 after 0 ms: Could not connect to server]"\n'
             '        echo "Error: Failed to download metadata for repo \'m-al2023\'" >&2\n'
             '        exit 1 ;;\n'
-            '      *) echo "Error: localhost/al2023-systemd:1.0.0: image not known" >&2; exit 125 ;;\n'
+            '      *) echo "Error: localhost/al2023-systemd:1.1.0: image not known" >&2; exit 125 ;;\n'
             '    esac\n'
             '    ;;\n'
             '  rm) exit 0 ;;\n'
@@ -1062,7 +1062,7 @@ class SmokeScriptTests(unittest.TestCase):
         self.assertEqual(len(probe), 1, calls)
         for line in install + probe:
             self.assertIn('--setopt=m-al2023.skip_if_unavailable=False', line)
-        self.assertIn('image exists localhost/al2023-systemd:1.0.0', calls)
+        self.assertIn('image exists localhost/al2023-systemd:1.1.0', calls)
         self.assertIn('--setopt=m-al2023.gpgcheck=1', calls)
         self.assertIn('file:///etc/pki/rpm-gpg/RPM-GPG-KEY-amazon-linux-2023', calls)
         self.assertIn('install -- tree', calls)
@@ -1071,7 +1071,7 @@ class SmokeScriptTests(unittest.TestCase):
         self.assertIn('rm --force --ignore --time 5 cid-al2023-123', calls)
 
         res_custom = self.run_smoke(
-            'localhost/al2023-systemd:1.0.0', 'jq',
+            'localhost/al2023-systemd:1.1.0', 'jq',
             fake_bin=fake_bin,
             extra_env={'AL2023_MIRROR_BASE': base_url, 'AL2023_MIRROR_PROFILE': 'corporate-al2023'},
         )
@@ -1217,7 +1217,7 @@ class ReadmeTests(unittest.TestCase):
             'tests\\build_ps1_tests.ps1',
             'AL2023_TOOLCHAIN_TEST_TMPDIR',
             'cdn.amazonlinux.com',
-            'localhost/al2023-systemd:1.0.0',
+            'localhost/al2023-systemd:1.1.0',
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, text)
