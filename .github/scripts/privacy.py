@@ -40,6 +40,8 @@ BOUNDARIES = frozenset({
     "fe039f7625bf13087655613e13d25ebbbcddf601",
     "11d1be55cd5ef1a8391ad2365aab207f0ba16d3a",
     "e2d580f849fe7f9aa7c91284553681aa016323b4",
+    "daa8aa4badc7e2c3b81d318cbe818fb7dffa4bc8",
+    "049c1060ca53208f1d9f1c411d680b6a3ab0be7e",
 })
 OBJECT_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 HISTORY_RECOVERY = "Use a complete clone that includes the fixed public baseline."

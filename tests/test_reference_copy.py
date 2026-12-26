@@ -12,12 +12,12 @@ import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-REFERENCE_TAG = "kit-ref-7"
-REFERENCE_COMMIT = "acf00e14ba06702c3aae5fbe1e1bcce45bb7906a"
+REFERENCE_TAG = "kit-ref-8"
+REFERENCE_COMMIT = "adea130e855e41f600bbe25c4538470ad65245a7"
 SIBLING = ROOT.parent / "hull-core"
 MANIFEST = {
     ".github/scripts/package_kit.py": "7f0138216d08ca9b62416d8d8b9a1cc784eb5b517cc18e57fb7e0d865fc05be1",
-    ".github/scripts/privacy.py": "0592862a6117160e707f5113e3a8d3d9492270ff15fec2b1b6ce4dca1e56214a",
+    ".github/scripts/privacy.py": "12d4d4e44ef0f4feb9a9effd7a71b58a0eb7cf4f6866d43b54e827376e0dd423",
     ".github/workflows/ci.yml": "7f0afa5a87b39a8d448f228a501bd26a364695eb7f741f4ca803b4209a5f28e7",
     ".github/workflows/release.yml": "c7349bfaf6cee517451500e35b2861e33f5bda9c6b9403f48158125fdb932b18",
 }
