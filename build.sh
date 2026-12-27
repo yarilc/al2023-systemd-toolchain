@@ -40,7 +40,7 @@ VERSION='1.1.0'
 IMAGE="localhost/$TOOL:$VERSION"
 CA_CANDIDATES=(/etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt)
 CONTAINER_FILE_TYPE='container_file_t'
-WRAPPERS='hull-core, hull-amber, hull-jade, hull-slate, hull-quartz or hull-cobalt'
+WRAPPERS='hull-core, hull-amber, hull-cobalt, hull-jade, hull-opal, hull-quartz or hull-slate'
 
 die() { printf 'build.sh: %s\n' "$*" >&2; exit 1; }
 

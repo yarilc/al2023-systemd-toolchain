@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The registration hints of `build.sh` and `build.ps1` name every Hull
+  wrapper, `hull-opal` included, in the order of `README.md`.
+- `README.md` says that recreating the Windows or macOS Podman Machine
+  removes the locally built image, which `--hull-toolchain restore` cannot
+  bring back: build again and add the printed recipe. The `al2023` mirror
+  profile stays on the host and is not added again.
+- The Windows host CA commands in `README.md` name the dedicated `hull`
+  Podman Machine.
+
 ## [1.1.0] - 2026-12-21
 
 ### Changed

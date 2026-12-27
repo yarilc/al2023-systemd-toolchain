@@ -210,13 +210,15 @@ Prerequisites:
 - network access to public ECR and `cdn.amazonlinux.com` from the machine
   during the build and optional mirror verification.
 
-On a network that re-signs TLS, import Windows root certificates into the
-Podman Machine once while it is stopped:
+On a network that re-signs TLS, enable host CA trust in `--hull-install` /
+`--hull-setup`, which imports the Windows root certificates into the `hull`
+machine with Podman 6.0+, or import them once by hand while no sandbox session
+is running:
 
 ```powershell
-podman machine stop
-podman machine set --import-native-ca
-podman machine start
+podman machine stop hull
+podman machine set hull --import-native-ca
+podman machine start hull
 ```
 
 #### Install from a release
@@ -284,10 +286,15 @@ enter the kit folder instead.
 
 Listing, verifying, upgrading, and removing work the same way from PowerShell
 (`--hull-toolchain list`, `verify al2023-systemd`, `remove al2023-systemd`,
-and `--hull-mirror list`, `verify al2023`, `remove al2023`). If you
-recreate the Podman Machine, its images and toolchain/mirror libraries are
-removed: rerun `--hull-setup`, then `.\build.ps1` and register both files
-again.
+and `--hull-mirror list`, `verify al2023`, `remove al2023`).
+
+If you recreate the Podman Machine, the locally built image and the toolchain
+library inside it are removed, and `--hull-toolchain restore` cannot bring back
+a toolchain whose image was built in the machine. Rerun `--hull-setup`, then
+`.\build.ps1`, and run the printed `--hull-toolchain add` command. Your
+`al2023` mirror profile stays on the host in
+`%USERPROFILE%\.config\hull\shared\mirrors\` and survives the recreation: you
+do not add it again.
 
 ### macOS (Apple Silicon Podman Machine)
 
@@ -345,9 +352,12 @@ command (and optionally `--hull-mirror add` and `verify`) with any
 configured sandbox wrapper (`hull-core`, `hull-amber`,
 `hull-jade`, etc.), never from `~`.
 
-If you recreate the Podman Machine, its images and toolchain/mirror libraries
-are removed: rerun `--hull-install` / `--hull-setup`, then rerun
-`./build.sh` and register `al2023-systemd` and (optionally) `al2023` again.
+If you recreate the Podman Machine, the locally built image and the toolchain
+library inside it are removed, and `--hull-toolchain restore` cannot bring back
+a toolchain whose image was built in the machine. Rerun `--hull-setup`, then
+`./build.sh`, and run the printed `--hull-toolchain add` command. Your `al2023`
+mirror profile stays on the Mac in `~/.config/hull/shared/mirrors/` and
+survives the recreation: you do not add it again.
 
 ## Verify systemd in the session (offline)
 

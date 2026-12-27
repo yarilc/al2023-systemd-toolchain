@@ -9,6 +9,8 @@ $ErrorActionPreference = 'Stop'
 
 $kit = Split-Path -Parent $PSScriptRoot
 $buildScript = Join-Path $kit 'build.ps1'
+# The Hull wrappers that the registration hint names, as in build.sh and README.md.
+$expectedWrappers = 'hull-core, hull-amber, hull-cobalt, hull-jade, hull-opal, hull-quartz or hull-slate'
 $mirrorFile = Join-Path (Join-Path $kit 'mirrors') 'al2023.x86_64.json'
 $mirrorArm64File = Join-Path (Join-Path $kit 'mirrors') 'al2023.aarch64.json'
 $mirrorRevision = '2023.12.20261219-x86_64'
@@ -131,6 +133,7 @@ Invoke-TestCase 'aarch64 and arm64 MirrorOnly install exact aarch64 mirror profi
         $outDir = Join-Path $work ('arm-' + $requested)
         $r = Invoke-BuildScript $buildScript ('-Arch ' + $requested + ' -MirrorOnly -RecipeDir ' + (ConvertTo-PsLiteral $outDir)) @{ PATH = '' }
         Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ' for ' + $requested + ': ' + $r.Stderr)
+        Confirm-Condition ($r.Stdout.Contains('Register and verify the Amazon Linux 2023 RPM mirror profile from PowerShell with any sandbox wrapper (' + $expectedWrappers + ')')) 'registration hint does not name all seven Hull wrappers'
         $mirrorOut = Join-Path $outDir ('al2023-mirror-' + $mirrorArm64Revision + '.json')
         Confirm-ByteEqual ([IO.File]::ReadAllBytes($mirrorOut)) $expectedArm64Mirror ('aarch64 mirror bytes differ for ' + $requested)
         Confirm-Condition ($r.Stdout.Contains('(aarch64;')) ('missing aarch64 in stdout: ' + $r.Stdout)
@@ -366,6 +369,7 @@ if ($onWindows) {
         $case = Initialize-MachineCase $work @{ hull = 'stopped' }
         $r = Invoke-BuildScript $buildScript ('-RecipeDir ' + (ConvertTo-PsLiteral $case.Recipes)) $case.Env
         Confirm-Condition ($r.Code -eq 0) ('exit ' + $r.Code + ': ' + $r.Stderr)
+        Confirm-Condition ($r.Stdout.Contains('Register the toolchain from PowerShell with any sandbox wrapper (' + $expectedWrappers + ')')) 'registration hint does not name all seven Hull wrappers'
         $verbs = Get-CallVerb $case
         $expected = @('machine list --format', 'machine inspect hull', 'machine start hull', 'machine ssh hull',
             'machine stop hull')
