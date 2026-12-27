@@ -1,5 +1,52 @@
 # Validation record
 
+## align-image-and-openspec-kits-scripts-docs-and-specs (2026-12-27)
+
+### Environment
+
+- Linux `aarch64`, Python 3.11.2, OpenSpec 2.4.1, rootless Podman without network for the test containers.
+- Host unit tests ran in a fresh private `0700` directory under the workspace `.scratch/<topic>/`, with `TMPDIR`, `HULL_TEST_TMPDIR`, `AL2023_TOOLCHAIN_TEST_TMPDIR` and `HULL_REFERENCE_DIR=<workspace>/hull-core`.
+- PowerShell tests ran offline in `localhost/powershell:1.1.0` (PowerShell 7.6.11, non-root user, read-only kit, private tmpfs); PSScriptAnalyzer 1.25.0 ran through `hull-core/tools/powershell.sh`.
+
+### Changes
+
+- `build.sh` and `build.ps1`: the wrapper list named `hull-opal` and the seven wrappers in README order.
+- `README.md`: the Windows CA lead-in offers host CA trust in `--hull-install` / `--hull-setup` first and the manual commands name `hull`; the Windows and macOS recreation notes describe the lost local image, the unrestorable recipe and the surviving `al2023` mirror profile.
+- `CHANGELOG.md`: three `### Fixed` entries under `## [Unreleased]`.
+- `tests/test_build_sh.py` and `tests/build_ps1_tests.ps1`: wrapper-list assertions and the `ReadmeTests` recreation test.
+- `docs/validation.md`: this record.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Task 1.1 baseline on `main` | `tests/test_build_sh.py`: `Ran 33 tests`, `FAILED (failures=4, errors=3)`; `test_machine_lease.py`: `20` OK; `test_reference_copy.py`: `2` OK; `test_release.py`: `2` OK; PowerShell: `Summary: 16 passed, 3 failed`. Known `aarch64` default-arch failures/errors, identical after the edits: errors `test_custom_mirror_name_default_preserves_al2023_cdn_layout_and_artifact_bases`, `test_full_build_writes_recipe_and_mirror_in_0700_dir_with_separate_hints`, `test_mirror_only_installs_mirror_without_podman`; failures `test_aarch64_mirror_only_and_architecture_validation`, `test_atomic_reinstall_replaces_both_files`, `test_xdg_config_home_and_special_chars_quoting`, `test_installed_files_pass_sandbox_container_validation_and_split_cdn_routing`; PowerShell failures `Custom -RecipeDir with spaces and apostrophe quotes properly`, `Atomic reinstall replaces stale mirror file cleanly`, `Custom -MirrorName, -MirrorDefault, and -NoRegisterHint preserve al2023-cdn layout and artifact_bases`. |
+| Task 2.1 red: wrapper-list Python assertions | `tests/test_build_sh.py`: `Ran 33 tests`, `FAILED (failures=6, errors=3)`; the two new assertions failed on the old list in `test_macos_darwin_delegates_build_via_podman_machine_ssh` and `test_macos_mirror_only_does_not_call_podman`, alongside the same known cases. |
+| Task 2.2 red: wrapper-list PowerShell assertions | `Summary: 14 passed, 5 failed`; `aarch64 and arm64 MirrorOnly install exact aarch64 mirror profile` and `Stopped hull machine is started for the build and stopped after` failed with `registration hint does not name all seven Hull wrappers`, alongside the same three known cases. |
+| Task 2.3 green: wrapper list in both scripts | `tests/test_build_sh.py`: `Ran 33 tests`, `FAILED (failures=4, errors=3)` (the same known cases only); PowerShell: `Summary: 16 passed, 3 failed` (the same known cases only); `grep -c hull-opal` reported 1 in each script; `bash -n build.sh` exit 0; PSScriptAnalyzer 1.25.0 exit 0 with 0 findings. |
+| Task 3.1 red: README reconstruction test | `tests/test_build_sh.py`: `Ran 34 tests`, `FAILED (failures=12, errors=3)`; the 8 new README assertions failed and no new non-README failure appeared. |
+| Task 3.2 green: README edits | `tests/test_build_sh.py`: `Ran 34 tests`, `FAILED (failures=4, errors=3)` (the same 7 known cases only); Markdown check on `README.md`: `checked 1 files; problems 0`. |
+| Task 4.1: changelog and release metadata | `package_kit.py --check-version` printed `al2023-systemd-toolchain 1.1.0`; `--extract-notes 1.1.0` matched the unchanged `1.1.0` notes; `test_release.py`: `Ran 2 tests`, `OK`; `git diff main -- CHANGELOG.md` adds only the `### Fixed` entries between `## [Unreleased]` and `## [1.1.0]`. |
+| Task 5.1: full checks on the branch | Host suite: `tests/test_build_sh.py` `Ran 34 tests`, `FAILED (failures=4, errors=3)` (same known 7 cases); `test_machine_lease.py` `20` OK; `test_reference_copy.py` `2` OK; `test_release.py` `2` OK; temp directory empty. PowerShell: `Summary: 16 passed, 3 failed` (same known 3 cases); PSScriptAnalyzer 0 findings; `bash -n build.sh` exit 0. |
+| Task 5.2: `package_kit.py` checks and dry run | `--check-version` printed `al2023-systemd-toolchain 1.1.0`; `--check-tag v1.1.0` printed `al2023-systemd-toolchain v1.1.0`; `--extract-notes 1.1.0` matched the unchanged notes; dry run printed `Packaged al2023-systemd-toolchain-v1.1.0.tar.gz and al2023-systemd-toolchain-v1.1.0.zip (11 files)`; `sha256sum -c SHA256SUMS` reported both `OK`. Dry-run digests: tar `509a72e3bdc0927ca162c25fb1963d7b8e4f7fc515cc1d98bacbfaa5e6907c66`, zip `977ade822c393f5fb0fa4b5b1745ca3f1cba6580fb1cda5b81c0efe131a79ceb`. |
+| Task 5.3: scope | `git diff --exit-code main -- VERSION Containerfile mirrors/ tools/machine_lease.py .github/ release.json release-smoke.json tests/smoke-dnf-mirror.sh tests/smoke-systemd.sh` exited 0; `git diff --stat main` lists only `build.sh`, `build.ps1`, `README.md`, `CHANGELOG.md`, `docs/validation.md`, `tests/test_build_sh.py`, `tests/build_ps1_tests.ps1` and the change directory. |
+| Task 5.4: text and inventory checks | `git diff --check main` exit 0; CRLF/BOM scan on changed files reported 0 problems; Markdown check on `README.md`, `CHANGELOG.md`, `AGENTS.md` and `docs/validation.md`: `checked 4 files; problems 0`; `legacy-names.py` exit 0 with no output; `update-check.py inventory --repo al2023-systemd-toolchain` exit 0 with empty `Inventory gaps` and `Copies that differ`. |
+| Task 5.5: OpenSpec validation and archive simulation | `openspec validate align-image-and-openspec-kits-scripts-docs-and-specs --strict`: valid, exit 0; `openspec validate --all --strict`: `Totals: 2 passed, 0 failed (2 items)`, 0 errors and 0 warnings; scratch archive applied `+ 5 added, ~ 1 modified`; post-archive `openspec validate --all --strict`: `Totals: 1 passed, 0 failed (1 items)`, 0 errors and 0 warnings. |
+| Record privacy check | The new validation record contains no workstation path, personal detail or model name; the Markdown check passed on it. |
+| Task 5.7: privacy checks | `python3 -I .github/scripts/privacy.py staged` exit 0 before each commit; `python3 -I .github/scripts/privacy.py check --ref refs/heads/align-image-and-openspec-kits-scripts-docs-and-specs` exit 0 on implementation commit `d3d4b3eb1d5d7090803dbd8b632b2246ac196369` and on the final record commit. |
+
+### Unavailable in this session
+
+- **ShellCheck image:** the pinned image `docker.io/koalaman/shellcheck@sha256:f619045892a01fc24fca1f0e496db18fc4f8db6f71bd691d3042ad33bfac6514` is not present in the session engine (`podman image exists` exited 1); `bash -n build.sh` passed instead.
+- **markdownlint:** markdownlint is not installed in this session; the relative-link, anchor and GFM table-cell check replaced it and found no problem.
+- **Live image builds and Hull session smoke tests:** no live image build or live Hull session with a registered kit is available in this session; the images, recipes and smoke scripts were not changed.
+- **Windows PowerShell 5.1, the Windows read-only attribute and a Podman Machine recreation:** these checks need a Windows host, Windows PowerShell 5.1 and a recreated Podman Machine on Windows or macOS; the Linux run covers only the non-Windows paths.
+
+### Follow-up
+
+- Merge the branch locally into `main`; push only when the user asks, then confirm hosted CI `verify` on `x86_64`.
+- Archive the change after review, and verify `openspec validate --all --strict` on the archived result.
+
 ## Kit pin refresh (2026-12-21)
 
 Maintenance update on branch `refresh-kit-pins` (edit commit `03f2356`),
