@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 KIT = 'al2023-systemd-toolchain'
 VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
 MAINTAINERS = '\n## Maintainers: working from a clone\n'
+# The Hull wrappers that the registration hint of both build scripts names.
+WRAPPERS = 'hull-core, hull-amber, hull-cobalt, hull-jade, hull-opal, hull-quartz or hull-slate'
 BUILD_SH = ROOT / 'build.sh'
 CONTAINERFILE = ROOT / 'Containerfile'
 MIRROR_PROFILE = ROOT / 'mirrors/al2023.x86_64.json'
@@ -440,6 +442,7 @@ class BuildShTests(unittest.TestCase):
         env['CONTAINER_HOST'] = 'tcp://127.0.0.1:9999'
         res = self.run_build('--recipe-dir', str(out_dir), env=env)
         self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(f'Register the toolchain with any sandbox wrapper ({WRAPPERS})', res.stdout)
 
         calls = log.read_text(encoding='utf-8').splitlines()
         self.assertEqual([' '.join(c.split()[:3]) for c in calls],
@@ -501,6 +504,7 @@ class BuildShTests(unittest.TestCase):
         mo_dir = work / 'mac-mirror-only'
         res_mo = self.run_build('--mirror-only', '--recipe-dir', str(mo_dir), env=env)
         self.assertEqual(res_mo.returncode, 0, res_mo.stderr)
+        self.assertIn(f'Register and verify the Amazon Linux 2023 RPM mirror profile with any sandbox wrapper ({WRAPPERS})', res_mo.stdout)
         self.assertEqual(
             (mo_dir / f'al2023-mirror-{AL2023_RELEASE}-aarch64.json').read_bytes(),
             MIRROR_ARM64_PROFILE.read_bytes(),
@@ -1228,6 +1232,30 @@ class ReadmeTests(unittest.TestCase):
         self.assertNotIn('or `podman-machine-default`', text)
         self.assertNotIn('default `podman-machine-default`', text)
 
+
+    def test_readme_names_the_hull_machine_and_describes_recreation(self):
+        text = (ROOT / 'README.md').read_text(encoding='utf-8')
+        def section(heading):
+            start = text.index(heading + '\n')
+            match = re.search(r'^(?:##|###) ', text[start + len(heading) + 1:], re.M)
+            end = start + len(heading) + 1 + match.start() if match else len(text)
+            return text[start:end]
+        windows = section('### Windows (Podman Machine)')
+        macos = section('### macOS (Apple Silicon Podman Machine)')
+        for expected in ('podman machine stop hull',
+                         'podman machine set hull --import-native-ca',
+                         'podman machine start hull',
+                         '%USERPROFILE%\\.config\\hull\\shared\\mirrors\\',
+                         '`--hull-toolchain restore` cannot bring back'):
+            with self.subTest(section='Windows', expected=expected):
+                self.assertIn(expected, windows)
+        for expected in ('~/.config/hull/shared/mirrors/',
+                         '`--hull-toolchain restore` cannot bring back'):
+            with self.subTest(section='macOS', expected=expected):
+                self.assertIn(expected, macos)
+        with self.subTest(section='README'):
+            self.assertNotIn('images and toolchain/mirror libraries', text)
+            self.assertNotRegex(text, r'podman machine (?:stop|start|set)(?! hull\b)')
 
     def test_readme_installs_the_release_of_version(self):
         text = (ROOT / 'README.md').read_text(encoding='utf-8')
