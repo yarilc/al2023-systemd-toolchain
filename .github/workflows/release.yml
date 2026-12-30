@@ -1,6 +1,6 @@
 name: Release
 
-# Shared toolchain kit release, copied byte-for-byte from hull-core
+# Shared toolchain kit release, copied byte-for-byte from the hull monorepo's
 # toolchain-kit/ at the kit-ref-N tag named in tests/test_reference_copy.py.
 # Smoke tests are not run here: an operator runs them in Hull sessions on
 # x86_64 and aarch64 and records them in release-smoke.json, which this

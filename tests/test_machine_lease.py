@@ -1,8 +1,8 @@
 """Tests of tools/machine_lease.py, the macOS machine lease of build.sh.
 
 The helper runs with a stateful fake podman on PATH and a private HOME, and
-takes real flock locks. With a hull-core checkout (HULL_REFERENCE_DIR, or the
-sibling ../hull-core), the cross-validation checks the helper against the
+takes real flock locks. With a hull checkout (HULL_REFERENCE_DIR, or the
+sibling ../hull), the cross-validation checks the helper against the
 wrappers' own launcher/macos/machine.py.
 
 Run: python3 -m unittest discover -s tests -p test_machine_lease.py -v
@@ -10,6 +10,7 @@ Set AL2023_TOOLCHAIN_TEST_TMPDIR to a private directory that allows execution
 when the default temporary directory is noexec or shared.
 """
 
+import atexit
 import contextlib
 import importlib.util
 import json
@@ -118,13 +119,43 @@ def trusted_temp_root():
     return None
 
 
+_ASSEMBLED_REFERENCES = {}
+
+
+def _resolve_reference_tree(checkout):
+    """Return an assembled hull-core tree when checkout is the hull monorepo."""
+    if (checkout / 'agent' / 'profile.json').is_file():
+        return checkout
+    if not (
+        (checkout / 'tools' / 'assemble.py').is_file()
+        and (checkout / 'products' / 'hull-core' / 'agent' / 'profile.json').is_file()
+    ):
+        return checkout
+    key = str(checkout.resolve())
+    cached = _ASSEMBLED_REFERENCES.get(key)
+    if cached is not None and (cached / 'agent' / 'profile.json').is_file():
+        return cached
+    dest = Path(tempfile.mkdtemp(prefix='hull-ref-'))
+    os.chmod(dest, 0o700)
+    atexit.register(shutil.rmtree, dest, True)
+    subprocess.run(
+        [sys.executable, '-I', str(checkout / 'tools' / 'assemble.py'), 'build', 'hull-core', '--output', str(dest)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    tree = dest / 'hull-core'
+    _ASSEMBLED_REFERENCES[key] = tree
+    return tree
+
+
 def find_reference():
     override = os.environ.get('HULL_REFERENCE_DIR', '').strip()
     candidates = [Path(override)] if override else []
-    candidates.append(ROOT.parent / 'hull-core')
+    candidates.append(ROOT.parent / 'hull')
     for candidate in candidates:
         if (candidate / 'launcher' / 'macos' / 'machine.py').is_file():
-            return candidate
+            return _resolve_reference_tree(candidate)
     return None
 
 
@@ -358,12 +389,12 @@ class MachineLeaseTests(LeaseCase):
 
 
 class ReferenceCrossValidationTests(LeaseCase):
-    """The helper and hull-core's launcher/macos/machine.py see the same lease."""
+    """The helper and hull's launcher/macos/machine.py see the same lease."""
 
     def setUp(self):
         reference = find_reference()
         if reference is None:
-            self.skipTest('no hull-core checkout; set HULL_REFERENCE_DIR to cross-validate')
+            self.skipTest('no hull checkout; set HULL_REFERENCE_DIR to cross-validate')
         super().setUp()
         spec = importlib.util.spec_from_file_location('hull_macos_machine',
                                                       reference / 'launcher' / 'macos' / 'machine.py')

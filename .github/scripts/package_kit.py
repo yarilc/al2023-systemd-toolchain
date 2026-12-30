@@ -2,7 +2,7 @@
 """Validate release metadata and package deterministic toolchain kit archives.
 
 Shared by every Hull toolchain kit through the kit-ref-N reference copy in
-hull-core (toolchain-kit/.github/). The payload is every file tracked at HEAD
+the hull monorepo (toolchain-kit/.github/). The payload is every file tracked at HEAD
 minus fixed exclusions; release.json may add exclusions, keep excluded files,
 and lists the offline smoke tests an operator confirms in release-smoke.json.
 """

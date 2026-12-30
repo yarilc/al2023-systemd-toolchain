@@ -1,7 +1,7 @@
 name: CI
 
-# Shared toolchain kit CI, copied byte-for-byte from hull-core toolchain-kit/
-# at the kit-ref-N tag named in tests/test_reference_copy.py.
+# Shared toolchain kit CI, copied byte-for-byte from the hull monorepo's
+# toolchain-kit/ at the kit-ref-N tag named in tests/test_reference_copy.py.
 
 on:
   push:

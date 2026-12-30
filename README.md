@@ -51,9 +51,10 @@ sha256:...`. To fix it:
 The mirror profile does not change and stays registered.
 
 The wrappers start `hull` for a session and stop it when the last session ends.
-The build joins the same machine lease, as hull-core describes it for host tools
-in [docs/macos.md](https://github.com/yarilc/hull-core/blob/main/docs/macos.md#machine-lease-for-host-tools)
-and [docs/windows.md](https://github.com/yarilc/hull-core/blob/main/docs/windows.md#machine-lease-for-host-tools):
+The build joins the same machine lease, as hull describes it for host tools
+in [docs/templates/macos.md.tmpl](https://github.com/yarilc/hull/blob/main/docs/templates/macos.md.tmpl)
+and [docs/templates/windows.md.tmpl](https://github.com/yarilc/hull/blob/main/docs/templates/windows.md.tmpl)
+(section "Machine lease for host tools"):
 - it refuses while another Podman Machine runs, and never stops that machine;
 - it refuses a missing or rootful `hull`;
 - it starts `hull` when it is stopped, and stops it again when the build ends and no wrapper session or other tool uses it;
@@ -522,10 +523,10 @@ on exit.
 Run the installer and schema test suites on the host (no network or live Podman
 build required):
 
-- Linux, WSL2, or macOS (use a private `0700` temporary directory for `trusted()` tests; set `HULL_REFERENCE_DIR` to also cross-validate against `hull-core`):
+- Linux, WSL2, or macOS (use a private `0700` temporary directory for `trusted()` tests; set `HULL_REFERENCE_DIR` to also cross-validate against `hull`):
   ```bash
   AL2023_TOOLCHAIN_TEST_TMPDIR="$HOME/.cache" \
-      HULL_REFERENCE_DIR=../hull-core \
+      HULL_REFERENCE_DIR=../hull \
       python3 -m unittest discover -s tests -v
   ```
 - Windows PowerShell 5.1 or PowerShell 7:
@@ -547,5 +548,5 @@ Before a version is tagged, an operator runs the offline smoke tests
 release workflow publishes nothing unless that record confirms the tagged
 version on both architectures with no other change since the tested commit.
 Mirror smoke tests are manual checks outside this gate. The shared release
-files come from hull-core; see its `docs/propagation.md`, section "Toolchain
+files come from hull; see its `docs/propagation.md`, section "Toolchain
 kits".

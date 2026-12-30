@@ -1,5 +1,6 @@
 """Host unit tests for al2023-systemd-toolchain mirror profile and build.sh."""
 
+import atexit
 import http.server
 import json
 import os
@@ -64,14 +65,44 @@ def trusted_temp_root():
     return None
 
 
+_ASSEMBLED_REFERENCES = {}
+
+
+def _resolve_reference_tree(checkout):
+    """Return an assembled hull-core tree when checkout is the hull monorepo."""
+    if (checkout / 'agent' / 'profile.json').is_file():
+        return checkout
+    if not (
+        (checkout / 'tools' / 'assemble.py').is_file()
+        and (checkout / 'products' / 'hull-core' / 'agent' / 'profile.json').is_file()
+    ):
+        return checkout
+    key = str(checkout.resolve())
+    cached = _ASSEMBLED_REFERENCES.get(key)
+    if cached is not None and (cached / 'agent' / 'profile.json').is_file():
+        return cached
+    dest = Path(tempfile.mkdtemp(prefix='hull-ref-'))
+    os.chmod(dest, 0o700)
+    atexit.register(shutil.rmtree, dest, True)
+    subprocess.run(
+        [sys.executable, '-I', str(checkout / 'tools' / 'assemble.py'), 'build', 'hull-core', '--output', str(dest)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    tree = dest / 'hull-core'
+    _ASSEMBLED_REFERENCES[key] = tree
+    return tree
+
+
 def find_sandbox_container():
-    """Locate sibling hull-core checkout for real cross-validation, if present."""
+    """Locate sibling hull checkout for real cross-validation, if present."""
     override = os.environ.get('HULL_REFERENCE_DIR', '').strip()
     candidates = [Path(override)] if override else []
-    candidates.append(ROOT.parent / 'hull-core')
+    candidates.append(ROOT.parent / 'hull')
     for candidate in candidates:
         if (candidate / 'setup/toolchains.py').is_file() and (candidate / 'setup/mirrors.py').is_file():
-            return candidate
+            return _resolve_reference_tree(candidate)
     return None
 
 
@@ -808,7 +839,7 @@ class SandboxCrossValidationTests(unittest.TestCase):
     def test_installed_files_pass_sandbox_container_validation_and_split_cdn_routing(self):
         sandbox_root = find_sandbox_container()
         if sandbox_root is None:
-            self.skipTest('Sibling hull-core checkout not found; set HULL_REFERENCE_DIR to cross-validate')
+            self.skipTest('Sibling hull checkout not found; set HULL_REFERENCE_DIR to cross-validate')
         trusted_root = trusted_temp_root()
         if trusted_root is None:
             self.skipTest('No private trusted temp root found; set AL2023_TOOLCHAIN_TEST_TMPDIR to a 0700 directory')
@@ -1177,7 +1208,9 @@ class ReadmeTests(unittest.TestCase):
             'tools/machine_lease.py',
             'HULL_CORE_MACOS_MACHINE',
             'HULL_CORE_WINDOWS_MACHINE',
-            'machine-lease-for-host-tools',
+            'docs/templates/macos.md.tmpl',
+            'docs/templates/windows.md.tmpl',
+            'Machine lease for host tools',
             'The host engine has no local image',
             'container_file_t:s0',
             'podman machine ssh',
