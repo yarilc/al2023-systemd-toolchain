@@ -1068,13 +1068,25 @@ class SmokeScriptTests(unittest.TestCase):
         os.chmod(fake_podman, 0o755)
         return fake_bin, log_file
 
-    def run_smoke(self, *args, fake_bin, extra_env=None):
+    def make_smoke_kit(self, version):
+        """A kit with the smoke script and the mirror profiles, and a VERSION file unless version is None."""
+        kit = self.work / 'smoke-kit'
+        (kit / 'tests').mkdir(parents=True, exist_ok=True)
+        (kit / 'mirrors').mkdir(exist_ok=True)
+        (kit / 'tests/smoke-dnf-mirror.sh').write_bytes((ROOT / 'tests/smoke-dnf-mirror.sh').read_bytes())
+        for profile in (MIRROR_PROFILE, MIRROR_ARM64_PROFILE):
+            (kit / 'mirrors' / profile.name).write_bytes(profile.read_bytes())
+        if version is not None:
+            (kit / 'VERSION').write_text(version, encoding='utf-8')
+        return kit
+
+    def run_smoke(self, *args, fake_bin, extra_env=None, kit=ROOT):
         env = {'PATH': f"{fake_bin}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
         if extra_env:
             env.update(extra_env)
         return subprocess.run(
-            ['bash', str(ROOT / 'tests/smoke-dnf-mirror.sh'), *args],
-            cwd=str(ROOT),
+            ['bash', str(kit / 'tests/smoke-dnf-mirror.sh'), *args],
+            cwd=str(kit),
             env=env,
             capture_output=True,
             text=True,
@@ -1170,6 +1182,27 @@ class SmokeScriptTests(unittest.TestCase):
         self.assertIn('image not known', res.stderr)
         self.assertNotIn('smoke test passed', res.stdout)
         self.assertIn('rm --force --ignore --time 5 cid-al2023-123', log_file.read_text(encoding='utf-8'))
+
+    def test_smoke_dnf_mirror_defaults_to_the_kit_version(self):
+        kit = self.make_smoke_kit('9.9.9\n')
+        fake_bin, log_file = self.make_smoke_podman(image_exists=False)
+        res = self.run_smoke(fake_bin=fake_bin, kit=kit)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn('image exists localhost/al2023-systemd:9.9.9', log_file.read_text(encoding='utf-8'))
+        self.assertIn('al2023-systemd-9.9.9.json', res.stderr)
+        self.assertNotIn(VERSION, res.stderr)
+
+    def test_smoke_dnf_mirror_refuses_a_kit_without_a_version(self):
+        fake_bin, log_file = self.make_smoke_podman(image_exists=True)
+        kit = self.make_smoke_kit(None)
+        for content in (None, '\n'):
+            with self.subTest(version_file='missing' if content is None else 'empty'):
+                if content is not None:
+                    (kit / 'VERSION').write_text(content, encoding='utf-8')
+                res = self.run_smoke(fake_bin=fake_bin, kit=kit)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn('VERSION', res.stderr)
+                self.assertFalse(log_file.exists())
 
     def test_smoke_dnf_mirror_rejects_invalid_args_before_podman(self):
         fake_bin, log_file = self.make_smoke_podman(image_exists=True)

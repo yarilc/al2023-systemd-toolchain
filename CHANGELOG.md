@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The shared release files (`.github/scripts/`, `.github/workflows/` and
+  `tests/test_reference_copy.py`) moved from `kit-ref-6` to `kit-ref-9`, which
+  follows the monorepo's rename from `hull-core` to `hull`.
+
 ### Fixed
 
 - The registration hints of `build.sh` and `build.ps1` name every Hull
@@ -17,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   profile stays on the host and is not added again.
 - The Windows host CA commands in `README.md` name the dedicated `hull`
   Podman Machine.
+- The docstring of `tools/machine_lease.py` and the comments of `build.sh` and
+  `build.ps1` name `hull` and its guide template `docs/templates/macos.md.tmpl`
+  (section "Machine lease for host tools") instead of `hull-core`'s
+  `docs/macos.md`. The helper stays identical in `al2023-systemd-toolchain`,
+  `docgen-toolchain` and `powershell-toolchain`.
+- `README.md` follows the `hull` platform guides: the macOS prerequisites name
+  `--hull-setup` only, since `--hull-install` exists only in the Windows shim;
+  the platform leads name Homebrew `podman` on macOS and `podman.exe` with WSL
+  on Windows instead of Podman Desktop; the macOS CA advice says that host CA
+  trust in `--hull-setup` imports the macOS CAs into `hull`; `--no-mirror`
+  names both scripts that use it; the Windows host-test commands use
+  `tests\build_ps1_tests.ps1`.
+- `tests/smoke-dnf-mirror.sh` takes its default image and the recipe name in
+  its missing-image message from the kit's `VERSION` instead of a fixed
+  `1.1.0`, and stops when `VERSION` is missing or empty.
 
 ## [1.1.0] - 2026-12-21
 

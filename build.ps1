@@ -145,8 +145,9 @@ function Assert-LeasePath([string]$Path) {
 }
 
 function Get-LeaseFolder([string]$MachineName) {
-    # The machine lease of the hull wrappers (hull-core docs/windows.md, "Machine lease
-    # for host tools"): %LOCALAPPDATA%\hull\machines\<machine>\ with sessions\.
+    # The machine lease of the hull wrappers (hull docs/templates/windows.md.tmpl,
+    # "Machine lease for host tools"): %LOCALAPPDATA%\hull\machines\<machine>\
+    # with sessions\.
     if ([string]::IsNullOrEmpty($env:LOCALAPPDATA)) {
         Exit-Build 'LOCALAPPDATA is not set, so the machine lease cannot be created'
     }
