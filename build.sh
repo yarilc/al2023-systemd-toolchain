@@ -193,7 +193,7 @@ def check_target_not_symlink(target):
 
 
 def check_trusted_dir(target):
-    """Mirror hull-core/setup/common.py:trusted() before building or writing files."""
+    """Mirror hull/setup/common.py:trusted() before building or writing files."""
     uid = os.getuid()
     resolved = target.resolve(strict=False)
     for candidate in (target, *target.parents, resolved, *resolved.parents):
@@ -449,9 +449,9 @@ if ca_val:
 print(shlex.join(args))
 PY
 )
-    # Join the hull wrappers' machine lease (hull-core docs/macos.md, "Machine
-    # lease for host tools"): the helper refuses another running machine and a
-    # missing or rootful one, starts a stopped machine, and on exit stops it
+    # Join the hull wrappers' machine lease (hull docs/templates/macos.md.tmpl,
+    # "Machine lease for host tools"): the helper refuses another running machine
+    # and a missing or rootful one, starts a stopped machine, and on exit stops it
     # when no wrapper session or other tool still holds it.
     printf 'Running build.sh in the Podman Machine %s...\n' "$machine"
     if ! env -u CONTAINER_HOST -u CONTAINER_CONNECTION -u DOCKER_HOST \

@@ -5,8 +5,9 @@ Usage: machine_lease.py --machine NAME -- COMMAND [ARGUMENT...]
 
 The hull wrappers start their dedicated Podman Machine for a session and stop
 it when the last session ends. A host tool that needs the machine outside a
-session joins the same lease, which hull-core documents for host tools in
-docs/macos.md ("Machine lease for host tools"):
+session joins the same lease, which hull documents for host tools in the
+"Machine lease for host tools" section of docs/templates/macos.md.tmpl, the
+docs/macos.md of every product:
 
 - join: lock lifecycle.lock, refuse another running machine and a missing or
   rootful one, create and lock a private session file, start the machine when
@@ -18,8 +19,8 @@ docs/macos.md ("Machine lease for host tools"):
 
 The exit status is the command's (128 + N when signal N ended it), or 1 when
 the lease cannot be joined. The helper needs only the Python 3.9 standard
-library. The al2023-systemd-toolchain and docgen-toolchain kits carry the same
-file.
+library. The al2023-systemd-toolchain, docgen-toolchain and powershell-toolchain
+kits carry the same file.
 """
 
 import fcntl

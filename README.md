@@ -78,10 +78,11 @@ Each archive extracts into its own versioned directory, such as `al2023-systemd-
 
 Use this workflow on a native Linux host (`x86_64` or `aarch64`) or inside a
 standalone WSL2 Linux distribution (for example Ubuntu in WSL2) that runs its
-own rootless Podman engine and Linux sandbox wrapper. On Apple Silicon macOS
-with Podman Desktop, follow [macOS (Apple Silicon Podman Machine)](#macos-apple-silicon-podman-machine).
-If you run the sandbox from Windows PowerShell with Podman Desktop's WSL-backed
-Podman Machine instead, follow [Windows (Podman Machine)](#windows-podman-machine).
+own rootless Podman engine and Linux sandbox wrapper. On Apple Silicon macOS,
+where the sandbox runs in the `hull` Podman Machine of Homebrew `podman`, follow
+[macOS (Apple Silicon Podman Machine)](#macos-apple-silicon-podman-machine).
+If you run the sandbox from Windows PowerShell, with `podman.exe` and its
+WSL-backed `hull` Podman Machine, follow [Windows (Podman Machine)](#windows-podman-machine).
 
 Prerequisites:
 - rootless Podman running as your own non-root user:
@@ -150,7 +151,7 @@ writes both `al2023-systemd-1.1.0.json` and
 - `--mirror-name NAME`: install the mirror profile under a custom name (default `al2023`);
 - `--mirror-default`: set `"default": true` on the installed mirror profile (default `false`);
 - `--mirror-only`: install or customize only the AL2023 mirror profile without running Podman or rebuilding the image;
-- `--no-mirror`: build and write only `al2023-systemd-1.1.0.json` (used by `build.ps1` inside Podman Machine);
+- `--no-mirror`: build and write only `al2023-systemd-1.1.0.json` (used inside the Podman Machine by `build.ps1`, and by `build.sh` on macOS);
 - `--no-register-hint`: omit installed paths and registration commands.
 
 Run the exact commands printed by `./build.sh` with any sandbox wrapper in place
@@ -196,10 +197,10 @@ old image from host Podman storage with
 
 ### Windows (Podman Machine)
 
-Use this workflow from Windows PowerShell when the sandbox runs in Podman
-Desktop's WSL-backed Podman Machine. If you run rootless Podman and a Linux
-sandbox wrapper natively inside a standalone WSL2 Linux distribution instead,
-follow [Linux and WSL](#linux-and-wsl).
+Use this workflow from Windows PowerShell when the sandbox runs in the
+WSL-backed `hull` Podman Machine of `podman.exe`. If you run rootless Podman
+and a Linux sandbox wrapper natively inside a standalone WSL2 Linux
+distribution instead, follow [Linux and WSL](#linux-and-wsl).
 
 Prerequisites:
 - the dedicated rootless `hull` Podman Machine (WSL provider) that a hull
@@ -304,9 +305,9 @@ Silicon (`arm64` / `aarch64`) with a managed sandbox command.
 
 Prerequisites:
 - the dedicated rootless `hull` Podman Machine that a hull wrapper's
-  `--hull-install` / `--hull-setup` creates, with an engine image that
-  supports nested systemd cgroup delegation; `hull` may be stopped, but
-  `podman-machine-default` and any other machine must be stopped;
+  `--hull-setup` creates, with an engine image that supports nested systemd
+  cgroup delegation; `hull` may be stopped, but `podman-machine-default` and
+  any other machine must be stopped;
 - Python 3 on macOS (also required by the sandbox wrapper);
 - keep the kit and `--recipe-dir` under a host path shared with the
   Podman Machine at the same absolute path (such as
@@ -315,8 +316,8 @@ Prerequisites:
   outside every sandbox workspace;
 - network access to public ECR and `cdn.amazonlinux.com` from the Podman
   Machine during the build and optional mirror verification (behind a
-  TLS-intercepting proxy, import your CA into the Podman Machine and enable
-  host CA trust in `--hull-setup`, or pass `--ca-bundle` on a shared path).
+  TLS-intercepting proxy, enable host CA trust in `--hull-setup`, which
+  imports the macOS CAs into `hull`, or pass `--ca-bundle` on a shared path).
 
 #### Install from a release
 
@@ -532,12 +533,13 @@ build required):
 - Windows PowerShell 5.1 or PowerShell 7:
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File tests\build_ps1_tests.ps1
-  pwsh -NoProfile -File tests/build_ps1_tests.ps1
+  pwsh -NoProfile -File tests\build_ps1_tests.ps1
   ```
 
-  The machine lease cases of `tests/build_ps1_tests.ps1` need PowerShell 7 on
-  Linux or macOS, where a script can stand in for `podman.exe`; on Windows
-  they are skipped.
+  The machine lease cases of `tests\build_ps1_tests.ps1` need PowerShell 7 on
+  Linux or macOS (`pwsh -NoProfile -File tests/build_ps1_tests.ps1`), where a
+  script can stand in for `podman.exe`; on Windows they are skipped.
+
 ### Releasing
 
 A release bumps `VERSION` and updates this README's release names, download paths and printed examples to the new version in the same commit: the release packaging refuses a README that names another version.

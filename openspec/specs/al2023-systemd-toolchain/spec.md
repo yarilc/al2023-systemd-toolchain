@@ -150,7 +150,7 @@ The project SHALL provide an LF-encoded mirror smoke test (`tests/smoke-dnf-mirr
 - **THEN** the smoke test exits nonzero naming the probe and showing the last lines of its output, does not report isolation as verified, and removes its containers
 
 ### Requirement: Build in the hull machine under the machine lease
-On macOS and Windows the build SHALL run in the dedicated `hull` machine unless `--machine`/`-Machine` or `HULL_CORE_MACOS_MACHINE`/`HULL_CORE_WINDOWS_MACHINE` names another. It SHALL join that machine's lease as hull-core documents it for host tools: start the machine when stopped, hold a session lock for the whole build, and on exit stop the machine when no other session lock is held. `--mirror-only`/`-MirrorOnly` SHALL use no machine.
+On macOS and Windows the build SHALL run in the dedicated `hull` machine unless `--machine`/`-Machine` or `HULL_CORE_MACOS_MACHINE`/`HULL_CORE_WINDOWS_MACHINE` names another. It SHALL join that machine's lease as `hull` documents it for host tools: start the machine when stopped, hold a session lock for the whole build, and on exit stop the machine when no other session lock is held. `--mirror-only`/`-MirrorOnly` SHALL use no machine.
 
 #### Scenario: Stopped machine started and stopped around the build
 - **WHEN** an operator runs `./build.sh` on macOS or `.\build.ps1` on Windows while `hull` exists and is stopped, no other Podman machine runs, and no wrapper session is open
