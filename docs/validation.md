@@ -39,6 +39,7 @@ Maintenance change on branch `align-lease-kits-docs-and-specs`: it aligns the sh
 | Task 6.3: text and OpenSpec | `git diff --check main` exit 0; `openspec validate align-lease-kits-docs-and-specs --strict`: `Change 'align-lease-kits-docs-and-specs' is valid`; `openspec validate --all --strict`: 0 failed, with 0 errors and 0 warnings. |
 | Task 6.3: scope | `git diff --exit-code main -- VERSION .github/ tests/test_reference_copy.py AGENTS.md CLAUDE.md Containerfile mirrors/ release.json release-smoke.json` exit 0: `VERSION` stays `1.1.0`, and the `kit-ref-9` copies, `AGENTS.md`, `CLAUDE.md` and the image inputs are untouched. |
 | Task 6.4: helper identity | `cmp` of `tools/machine_lease.py` against `docgen-toolchain` and `powershell-toolchain`, each on its unit branch, reported no difference, and `sha256sum` printed `2b9739c31b8d82965240c5b1689dc0cf7c8fd4074402e80e9ed9d58fc36db764` for all three copies. The longest line has 118 characters. |
+| Task 6.5: privacy checks | `python3 -I -B .github/scripts/privacy.py staged`: exit 0 before the implementation commit `5479644e5fcc` and before the commit that adds this row; `python3 -I .github/scripts/privacy.py check --ref HEAD`: exit 0 on the implementation commit and on the final commit of the branch. |
 | Record privacy check | This section contains no workstation path, personal detail or model name; the Markdown check passed on it. |
 
 ### Unavailable in this session

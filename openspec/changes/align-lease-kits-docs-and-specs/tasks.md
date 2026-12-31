@@ -50,7 +50,7 @@ Run tests with the environment of design D6, and compare failures with the known
   - `openspec validate align-lease-kits-docs-and-specs --strict` and `openspec validate --all --strict`, with 0 errors and 0 warnings;
   - `git diff --exit-code main -- VERSION .github/ tests/test_reference_copy.py AGENTS.md CLAUDE.md Containerfile mirrors/ release.json release-smoke.json`.
 - [x] 6.4 Run `cmp` and `sha256sum` on `tools/machine_lease.py` of this kit, `../docgen-toolchain` and `../powershell-toolchain`, each on its unit branch. Verify that the three files are identical. Then write section 1 of `docs/validation.md` (design D5): every check of groups 1 to 6 with its result, the red and green runs of tasks 4.1 and 4.2, the helper digest, and each unavailable check with its reason. Write no workstation path, personal detail or model name.
-- [ ] 6.5 Before each commit, run `python3 -I -B .github/scripts/privacy.py staged`. After the last commit, run `python3 -I .github/scripts/privacy.py check --ref HEAD`. Verify that both exit 0, and record the results.
+- [x] 6.5 Before each commit, run `python3 -I -B .github/scripts/privacy.py staged`. After the last commit, run `python3 -I .github/scripts/privacy.py check --ref HEAD`. Verify that both exit 0, and record the results.
 
 ## Workflow follow-up
 
